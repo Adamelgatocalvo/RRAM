@@ -1,0 +1,1349 @@
+{
+  "granjas": [
+    {
+      "granja": {
+        "Granja": "0001",
+        "Localidad": "LLEIDA",
+        "Nombre": "Los Almendros",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 1200,
+          "Estado": false,
+          "FechaEntrada": "2025-01-15T00:00:00",
+          "Granja": "0001",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1350,
+          "Estado": false,
+          "FechaEntrada": "2025-04-10T00:00:00",
+          "Granja": "0001",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1420,
+          "Estado": true,
+          "FechaEntrada": "2026-07-20T00:00:00",
+          "Granja": "0001",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 12000,
+          "Granja": "0001",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 9000,
+          "Granja": "0001",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 10000,
+          "Granja": "0001",
+          "Silo": "3"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0001",
+          "Localidad": "LLEIDA",
+          "Nombre": "Los Almendros",
+          "TipoGranja": "ENGORDE",
+          "Vigente": true
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0001",
+            "Pienso": "CL-02",
+            "Prevista": 5500.0,
+            "Real": 5450.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0001",
+            "Pienso": "CC-21",
+            "Prevista": 12000.0,
+            "Real": 9100.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0001",
+            "Pienso": "CC-31",
+            "Prevista": 22000.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0001",
+            "Pienso": "CC-41",
+            "Prevista": 34000.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0002",
+        "Localidad": "ZARAGOZA",
+        "Nombre": "El Robledal",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 980,
+          "Estado": false,
+          "FechaEntrada": "2025-02-05T00:00:00",
+          "Granja": "0002",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1100,
+          "Estado": true,
+          "FechaEntrada": "2025-09-12T00:00:00",
+          "Granja": "0002",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1250,
+          "Estado": true,
+          "FechaEntrada": "2026-06-18T00:00:00",
+          "Granja": "0002",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 10000,
+          "Granja": "0002",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 14000,
+          "Granja": "0002",
+          "Silo": "2"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0002",
+          "Localidad": "ZARAGOZA",
+          "Nombre": "El Robledal",
+          "TipoGranja": "ENGORDE",
+          "Vigente": true
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0002",
+            "Pienso": "CL-02",
+            "Prevista": 5200.0,
+            "Real": 5250.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0002",
+            "Pienso": "CC-21",
+            "Prevista": 12500.0,
+            "Real": 12350.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0002",
+            "Pienso": "CC-31",
+            "Prevista": 23000.0,
+            "Real": 11200.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0002",
+            "Pienso": "CC-41",
+            "Prevista": 34000.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0003",
+        "Localidad": "GIRONA",
+        "Nombre": "Can Rovira",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 650,
+          "Estado": false,
+          "FechaEntrada": "2024-11-22T00:00:00",
+          "Granja": "0003",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 720,
+          "Estado": false,
+          "FechaEntrada": "2025-08-14T00:00:00",
+          "Granja": "0003",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 700,
+          "Estado": false,
+          "FechaEntrada": "2026-01-20T00:00:00",
+          "Granja": "0003",
+          "Lote": "03"
+        },
+        {
+          "Cantidad": 760,
+          "Estado": true,
+          "FechaEntrada": "2026-07-02T00:00:00",
+          "Granja": "0003",
+          "Lote": "04"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 8000,
+          "Granja": "0003",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 10000,
+          "Granja": "0003",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 12000,
+          "Granja": "0003",
+          "Silo": "3"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0003",
+          "Localidad": "GIRONA",
+          "Nombre": "Can Rovira",
+          "TipoGranja": "MADRES",
+          "Vigente": true
+        },
+        "program_type": "MADRES",
+        "rows": [
+          {
+            "Descripcion": "Reposicion madres",
+            "Granja": "0003",
+            "Pienso": "CM-20",
+            "Silo": "1"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0003",
+            "Pienso": "CM-30",
+            "Silo": "2"
+          },
+          {
+            "Descripcion": "Lactacion madres",
+            "Granja": "0003",
+            "Pienso": "CM-40",
+            "Silo": "3"
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0004",
+        "Localidad": "VALENCIA",
+        "Nombre": "La Pradera",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 1500,
+          "Estado": false,
+          "FechaEntrada": "2025-03-03T00:00:00",
+          "Granja": "0004",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1620,
+          "Estado": false,
+          "FechaEntrada": "2025-11-10T00:00:00",
+          "Granja": "0004",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1580,
+          "Estado": false,
+          "FechaEntrada": "2026-06-25T00:00:00",
+          "Granja": "0004",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 9000,
+          "Granja": "0004",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 11000,
+          "Granja": "0004",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 14000,
+          "Granja": "0004",
+          "Silo": "3"
+        },
+        {
+          "Capacidad": 16000,
+          "Granja": "0004",
+          "Silo": "4"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0004",
+          "Localidad": "VALENCIA",
+          "Nombre": "La Pradera",
+          "TipoGranja": "ENGORDE",
+          "Vigente": true
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0004",
+            "Pienso": "CL-02",
+            "Prevista": 5800.0,
+            "Real": 5750.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0004",
+            "Pienso": "CC-21",
+            "Prevista": 13000.0,
+            "Real": 13100.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0004",
+            "Pienso": "CC-31",
+            "Prevista": 24000.0,
+            "Real": 23800.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0004",
+            "Pienso": "CC-41",
+            "Prevista": 34000.0,
+            "Real": 17600.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0005",
+        "Localidad": "SEGOVIA",
+        "Nombre": "El Encinar",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 1050,
+          "Estado": false,
+          "FechaEntrada": "2025-01-28T00:00:00",
+          "Granja": "0005",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1120,
+          "Estado": false,
+          "FechaEntrada": "2025-10-06T00:00:00",
+          "Granja": "0005",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1180,
+          "Estado": true,
+          "FechaEntrada": "2026-07-11T00:00:00",
+          "Granja": "0005",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 8000,
+          "Granja": "0005",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 10000,
+          "Granja": "0005",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 12000,
+          "Granja": "0005",
+          "Silo": "3"
+        },
+        {
+          "Capacidad": 14000,
+          "Granja": "0005",
+          "Silo": "4"
+        },
+        {
+          "Capacidad": 15000,
+          "Granja": "0005",
+          "Silo": "5"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0005",
+          "Localidad": "SEGOVIA",
+          "Nombre": "El Encinar",
+          "TipoGranja": "ENGORDE",
+          "Vigente": true
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0005",
+            "Pienso": "CL-02",
+            "Prevista": 5000.0,
+            "Real": 4950.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0005",
+            "Pienso": "CC-21",
+            "Prevista": 11500.0,
+            "Real": 4800.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0005",
+            "Pienso": "CC-31",
+            "Prevista": 21500.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0005",
+            "Pienso": "CC-41",
+            "Prevista": 32500.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0006",
+        "Localidad": "TARRAGONA",
+        "Nombre": "Mas del Sol",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 540,
+          "Estado": false,
+          "FechaEntrada": "2024-12-19T00:00:00",
+          "Granja": "0006",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 590,
+          "Estado": false,
+          "FechaEntrada": "2025-07-17T00:00:00",
+          "Granja": "0006",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 610,
+          "Estado": false,
+          "FechaEntrada": "2026-02-12T00:00:00",
+          "Granja": "0006",
+          "Lote": "03"
+        },
+        {
+          "Cantidad": 630,
+          "Estado": true,
+          "FechaEntrada": "2026-07-28T00:00:00",
+          "Granja": "0006",
+          "Lote": "04"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 9000,
+          "Granja": "0006",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 10000,
+          "Granja": "0006",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 11000,
+          "Granja": "0006",
+          "Silo": "3"
+        },
+        {
+          "Capacidad": 13000,
+          "Granja": "0006",
+          "Silo": "4"
+        },
+        {
+          "Capacidad": 15000,
+          "Granja": "0006",
+          "Silo": "5"
+        },
+        {
+          "Capacidad": 16000,
+          "Granja": "0006",
+          "Silo": "6"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0006",
+          "Localidad": "TARRAGONA",
+          "Nombre": "Mas del Sol",
+          "TipoGranja": "MADRES",
+          "Vigente": true
+        },
+        "program_type": "MADRES",
+        "rows": [
+          {
+            "Descripcion": "Reposicion madres",
+            "Granja": "0006",
+            "Pienso": "CM-20",
+            "Silo": "1"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0006",
+            "Pienso": "CM-30",
+            "Silo": "2"
+          },
+          {
+            "Descripcion": "Reposicion madres",
+            "Granja": "0006",
+            "Pienso": "CM-20",
+            "Silo": "2"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0006",
+            "Pienso": "CM-30",
+            "Silo": "3"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0006",
+            "Pienso": "CM-30",
+            "Silo": "4"
+          },
+          {
+            "Descripcion": "Lactacion madres",
+            "Granja": "0006",
+            "Pienso": "CM-40",
+            "Silo": "5"
+          },
+          {
+            "Descripcion": "Lactacion madres",
+            "Granja": "0006",
+            "Pienso": "CM-40",
+            "Silo": "6"
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0007",
+        "Localidad": "TOLEDO",
+        "Nombre": "La Dehesilla",
+        "TipoGranja": "ENGORDE",
+        "Vigente": false
+      },
+      "lotes": [
+        {
+          "Cantidad": 1300,
+          "Estado": false,
+          "FechaEntrada": "2025-02-20T00:00:00",
+          "Granja": "0007",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1280,
+          "Estado": false,
+          "FechaEntrada": "2025-08-30T00:00:00",
+          "Granja": "0007",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1340,
+          "Estado": false,
+          "FechaEntrada": "2026-03-15T00:00:00",
+          "Granja": "0007",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 12000,
+          "Granja": "0007",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 15000,
+          "Granja": "0007",
+          "Silo": "2"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0007",
+          "Localidad": "TOLEDO",
+          "Nombre": "La Dehesilla",
+          "TipoGranja": "ENGORDE",
+          "Vigente": false
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0007",
+            "Pienso": "CL-02",
+            "Prevista": 5400.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0007",
+            "Pienso": "CC-21",
+            "Prevista": 12000.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0007",
+            "Pienso": "CC-31",
+            "Prevista": 22500.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0007",
+            "Pienso": "CC-41",
+            "Prevista": 33000.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0008",
+        "Localidad": "BARCELONA",
+        "Nombre": "Can Ferrer",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 680,
+          "Estado": false,
+          "FechaEntrada": "2025-01-09T00:00:00",
+          "Granja": "0008",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 710,
+          "Estado": false,
+          "FechaEntrada": "2025-09-22T00:00:00",
+          "Granja": "0008",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 735,
+          "Estado": true,
+          "FechaEntrada": "2026-06-30T00:00:00",
+          "Granja": "0008",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 8000,
+          "Granja": "0008",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 9500,
+          "Granja": "0008",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 12500,
+          "Granja": "0008",
+          "Silo": "3"
+        },
+        {
+          "Capacidad": 15000,
+          "Granja": "0008",
+          "Silo": "4"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0008",
+          "Localidad": "BARCELONA",
+          "Nombre": "Can Ferrer",
+          "TipoGranja": "MADRES",
+          "Vigente": true
+        },
+        "program_type": "MADRES",
+        "rows": [
+          {
+            "Descripcion": "Reposicion madres",
+            "Granja": "0008",
+            "Pienso": "CM-20",
+            "Silo": "1"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0008",
+            "Pienso": "CM-30",
+            "Silo": "2"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0008",
+            "Pienso": "CM-30",
+            "Silo": "3"
+          },
+          {
+            "Descripcion": "Lactacion madres",
+            "Granja": "0008",
+            "Pienso": "CM-40",
+            "Silo": "4"
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0009",
+        "Localidad": "HUESCA",
+        "Nombre": "Los Olivos",
+        "TipoGranja": "ENGORDE",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 1450,
+          "Estado": false,
+          "FechaEntrada": "2025-04-14T00:00:00",
+          "Granja": "0009",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1510,
+          "Estado": false,
+          "FechaEntrada": "2025-12-03T00:00:00",
+          "Granja": "0009",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1490,
+          "Estado": false,
+          "FechaEntrada": "2026-03-26T00:00:00",
+          "Granja": "0009",
+          "Lote": "03"
+        },
+        {
+          "Cantidad": 1550,
+          "Estado": true,
+          "FechaEntrada": "2026-07-19T00:00:00",
+          "Granja": "0009",
+          "Lote": "04"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 10000,
+          "Granja": "0009",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 11000,
+          "Granja": "0009",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 12000,
+          "Granja": "0009",
+          "Silo": "3"
+        },
+        {
+          "Capacidad": 13000,
+          "Granja": "0009",
+          "Silo": "4"
+        },
+        {
+          "Capacidad": 14000,
+          "Granja": "0009",
+          "Silo": "5"
+        },
+        {
+          "Capacidad": 16000,
+          "Granja": "0009",
+          "Silo": "6"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0009",
+          "Localidad": "HUESCA",
+          "Nombre": "Los Olivos",
+          "TipoGranja": "ENGORDE",
+          "Vigente": true
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0009",
+            "Pienso": "CL-02",
+            "Prevista": 6000.0,
+            "Real": 5950.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0009",
+            "Pienso": "CC-21",
+            "Prevista": 13500.0,
+            "Real": 13400.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0009",
+            "Pienso": "CC-31",
+            "Prevista": 25000.0,
+            "Real": 33000.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0009",
+            "Pienso": "CC-41",
+            "Prevista": 34000.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0010",
+        "Localidad": "NAVARRA",
+        "Nombre": "El Pinar",
+        "TipoGranja": "ENGORDE",
+        "Vigente": false
+      },
+      "lotes": [
+        {
+          "Cantidad": 900,
+          "Estado": false,
+          "FechaEntrada": "2025-03-18T00:00:00",
+          "Granja": "0010",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 940,
+          "Estado": false,
+          "FechaEntrada": "2025-11-25T00:00:00",
+          "Granja": "0010",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 970,
+          "Estado": true,
+          "FechaEntrada": "2026-07-05T00:00:00",
+          "Granja": "0010",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 9000,
+          "Granja": "0010",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 12000,
+          "Granja": "0010",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 15000,
+          "Granja": "0010",
+          "Silo": "3"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0010",
+          "Localidad": "NAVARRA",
+          "Nombre": "El Pinar",
+          "TipoGranja": "ENGORDE",
+          "Vigente": false
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0010",
+            "Pienso": "CL-02",
+            "Prevista": 5100.0,
+            "Real": 5050.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0010",
+            "Pienso": "CC-21",
+            "Prevista": 11800.0,
+            "Real": 11900.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0010",
+            "Pienso": "CC-31",
+            "Prevista": 22000.0,
+            "Real": 8400.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0010",
+            "Pienso": "CC-41",
+            "Prevista": 33000.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0011",
+        "Localidad": "CASTELLON",
+        "Nombre": "Masia La Font",
+        "TipoGranja": "MADRES",
+        "Vigente": true
+      },
+      "lotes": [
+        {
+          "Cantidad": 560,
+          "Estado": false,
+          "FechaEntrada": "2025-02-11T00:00:00",
+          "Granja": "0011",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 600,
+          "Estado": false,
+          "FechaEntrada": "2025-10-01T00:00:00",
+          "Granja": "0011",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 625,
+          "Estado": true,
+          "FechaEntrada": "2026-06-21T00:00:00",
+          "Granja": "0011",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 8500,
+          "Granja": "0011",
+          "Silo": "1"
+        },
+        {
+          "Capacidad": 10000,
+          "Granja": "0011",
+          "Silo": "2"
+        },
+        {
+          "Capacidad": 11500,
+          "Granja": "0011",
+          "Silo": "3"
+        },
+        {
+          "Capacidad": 13500,
+          "Granja": "0011",
+          "Silo": "4"
+        },
+        {
+          "Capacidad": 16000,
+          "Granja": "0011",
+          "Silo": "5"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0011",
+          "Localidad": "CASTELLON",
+          "Nombre": "Masia La Font",
+          "TipoGranja": "MADRES",
+          "Vigente": true
+        },
+        "program_type": "MADRES",
+        "rows": [
+          {
+            "Descripcion": "Reposicion madres",
+            "Granja": "0011",
+            "Pienso": "CM-20",
+            "Silo": "1"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0011",
+            "Pienso": "CM-30",
+            "Silo": "2"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0011",
+            "Pienso": "CM-30",
+            "Silo": "3"
+          },
+          {
+            "Descripcion": "Lactacion madres",
+            "Granja": "0011",
+            "Pienso": "CM-40",
+            "Silo": "4"
+          },
+          {
+            "Descripcion": "Gestacion madres",
+            "Granja": "0011",
+            "Pienso": "CM-30",
+            "Silo": "4"
+          },
+          {
+            "Descripcion": "Lactacion madres",
+            "Granja": "0011",
+            "Pienso": "CM-40",
+            "Silo": "5"
+          }
+        ]
+      },
+      "errores": {}
+    },
+    {
+      "granja": {
+        "Granja": "0012",
+        "Localidad": "TERUEL",
+        "Nombre": "Valle Verde",
+        "TipoGranja": "ENGORDE",
+        "Vigente": false
+      },
+      "lotes": [
+        {
+          "Cantidad": 1220,
+          "Estado": false,
+          "FechaEntrada": "2025-01-31T00:00:00",
+          "Granja": "0012",
+          "Lote": "01"
+        },
+        {
+          "Cantidad": 1260,
+          "Estado": false,
+          "FechaEntrada": "2025-09-08T00:00:00",
+          "Granja": "0012",
+          "Lote": "02"
+        },
+        {
+          "Cantidad": 1310,
+          "Estado": false,
+          "FechaEntrada": "2026-04-09T00:00:00",
+          "Granja": "0012",
+          "Lote": "03"
+        }
+      ],
+      "silos": [
+        {
+          "Capacidad": 14000,
+          "Granja": "0012",
+          "Silo": "1"
+        }
+      ],
+      "programa": {
+        "farm": {
+          "Granja": "0012",
+          "Localidad": "TERUEL",
+          "Nombre": "Valle Verde",
+          "TipoGranja": "ENGORDE",
+          "Vigente": false
+        },
+        "program_type": "ENGORDE",
+        "rows": [
+          {
+            "Descripcion": "Crecimiento medicado",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "1",
+            "Granja": "0012",
+            "Pienso": "CL-02",
+            "Prevista": 5300.0,
+            "Real": 2100.0
+          },
+          {
+            "Descripcion": "Prestarter engorde",
+            "Desvio": 25.0,
+            "DesvioInf": 25.0,
+            "Etapa": "2",
+            "Granja": "0012",
+            "Pienso": "CC-21",
+            "Prevista": 12000.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Crecimiento engorde",
+            "Desvio": 40.0,
+            "DesvioInf": 25.0,
+            "Etapa": "3",
+            "Granja": "0012",
+            "Pienso": "CC-31",
+            "Prevista": 22500.0,
+            "Real": 0.0
+          },
+          {
+            "Descripcion": "Acabado engorde",
+            "Desvio": 50.0,
+            "DesvioInf": 25.0,
+            "Etapa": "4",
+            "Granja": "0012",
+            "Pienso": "CC-41",
+            "Prevista": 33500.0,
+            "Real": 0.0
+          }
+        ]
+      },
+      "errores": {}
+    }
+  ],
+  "piensos": [
+    {
+      "Descripcion": "Starter medicado",
+      "Etapa": 1,
+      "Medicado": true,
+      "Pienso": "CL-01",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Crecimiento medicado",
+      "Etapa": 1,
+      "Medicado": true,
+      "Pienso": "CL-02",
+      "Principal": true
+    },
+    {
+      "Descripcion": "Engorde medicado",
+      "Etapa": 1,
+      "Medicado": true,
+      "Pienso": "CL-03",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Prestarter engorde",
+      "Etapa": 2,
+      "Medicado": false,
+      "Pienso": "CC-21",
+      "Principal": true
+    },
+    {
+      "Descripcion": "Starter engorde",
+      "Etapa": 2,
+      "Medicado": false,
+      "Pienso": "CC-22",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Starter medicado",
+      "Etapa": 2,
+      "Medicado": true,
+      "Pienso": "CL-01",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Crecimiento engorde",
+      "Etapa": 3,
+      "Medicado": false,
+      "Pienso": "CC-31",
+      "Principal": true
+    },
+    {
+      "Descripcion": "Crecimiento avanzado",
+      "Etapa": 3,
+      "Medicado": false,
+      "Pienso": "CC-32",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Acabado engorde",
+      "Etapa": 4,
+      "Medicado": false,
+      "Pienso": "CC-41",
+      "Principal": true
+    },
+    {
+      "Descripcion": "Acabado final engorde",
+      "Etapa": 4,
+      "Medicado": false,
+      "Pienso": "CC-42",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Engorde medicado",
+      "Etapa": 4,
+      "Medicado": true,
+      "Pienso": "CL-03",
+      "Principal": false
+    },
+    {
+      "Descripcion": "Reposicion madres",
+      "Etapa": null,
+      "Medicado": false,
+      "Pienso": "CM-20",
+      "Principal": true
+    },
+    {
+      "Descripcion": "Gestacion madres",
+      "Etapa": null,
+      "Medicado": false,
+      "Pienso": "CM-30",
+      "Principal": true
+    },
+    {
+      "Descripcion": "Lactacion madres",
+      "Etapa": null,
+      "Medicado": false,
+      "Pienso": "CM-40",
+      "Principal": true
+    }
+  ]
+}
