@@ -1,42 +1,369 @@
 #include "watch_app.h"
 
-uint16_t uiColorBackground() {
-  return gfx->color565(7, 12, 28);
+// ===========================================================================
+// VallChat UI (rediseno HackEPS) - paleta, barra superior y pantallas.
+// Solo usa primitivas de Arduino GFX: rectangulos, circulos y triangulos
+// rellenos con colores planos. No toca audio, red, botones ni pines.
+// ===========================================================================
+
+// --- Paleta (valores tomados del diseno de Figma) --------------------------
+static uint16_t vcBlack()      { return gfx->color565(0, 0, 0); }
+static uint16_t vcSurface()    { return gfx->color565(20, 24, 28); }     // #14181C
+static uint16_t vcSurface2()   { return gfx->color565(31, 38, 44); }     // #1F262C
+static uint16_t vcLine()       { return gfx->color565(42, 50, 57); }     // #2A3239
+static uint16_t vcText()       { return gfx->color565(255, 255, 255); }
+static uint16_t vcMuted()      { return gfx->color565(154, 165, 174); }  // #9AA5AE
+static uint16_t vcGreen()      { return gfx->color565(61, 220, 132); }   // #3DDC84
+static uint16_t vcGreenDark()  { return gfx->color565(15, 61, 38); }     // #0F3D26
+static uint16_t vcAmber()      { return gfx->color565(255, 176, 32); }   // #FFB020
+static uint16_t vcAmberDark()  { return gfx->color565(26, 18, 0); }      // #1A1200
+static uint16_t vcAmberBg()    { return gfx->color565(51, 38, 10); }     // #33260A
+static uint16_t vcRed()        { return gfx->color565(255, 90, 79); }    // #FF5A4F
+static uint16_t vcRedBg()      { return gfx->color565(58, 18, 16); }     // #3A1210
+static uint16_t vcCyan()       { return gfx->color565(56, 189, 248); }   // #38BDF8
+static uint16_t vcCyanDim()    { return gfx->color565(8, 26, 35); }      // cian 14 % sobre negro
+static uint16_t vcCyanMid()    { return gfx->color565(16, 53, 69); }     // cian 28 % sobre negro
+static uint16_t vcFeed()       { return gfx->color565(217, 164, 65); }   // pienso
+static uint16_t vcFeedDark()   { return gfx->color565(166, 118, 38); }   // grano oscuro
+static uint16_t vcMetal()      { return gfx->color565(201, 209, 217); }  // chapa del silo
+static uint16_t vcMetalDark()  { return gfx->color565(120, 132, 142); }
+
+// Radio de las burbujas. Radios muy grandes se ven escalonados en esta
+// pantalla; 10 px es un buen compromiso. Bajadlo a 2 si no os convence.
+static const int VC_BUBBLE_RADIUS = 10;
+
+// Tipos de mensaje del asistente. El agente puede empezar Message_text con
+// una etiqueta para que el reloj pinte la burbuja con color de estado.
+// Sin etiqueta, el mensaje se pinta como una burbuja normal.
+enum VcMessageKind {
+  VC_MSG_NORMAL = 0,
+  VC_MSG_OK = 1,         // "[OK] Pedido 1234 creado."
+  VC_MSG_ERROR = 2,      // "[ERROR] El silo 1 admite 12.000 kg."
+  VC_MSG_CONFIRM = 3,    // "[CONFIRMAR] 10.000 kg CC-31 ... ¿Confirmo?"
+};
+
+static int vcMessageKind(const String& text, String* body) {
+  struct Tag { const char* tag; int kind; };
+  static const Tag tags[] = {
+    {"[OK]", VC_MSG_OK},
+    {"[ERROR]", VC_MSG_ERROR},
+    {"[CONFIRMAR]", VC_MSG_CONFIRM},
+  };
+  for (const Tag& t : tags) {
+    if (text.startsWith(t.tag)) {
+      if (body != nullptr) {
+        *body = text.substring(strlen(t.tag));
+        body->trim();
+      }
+      return t.kind;
+    }
+  }
+  if (body != nullptr) {
+    *body = text;
+  }
+  return VC_MSG_NORMAL;
 }
 
-uint16_t uiColorHeader() {
-  return gfx->color565(10, 18, 38);
+static uint16_t vcKindAccent(int kind) {
+  if (kind == VC_MSG_OK) return vcGreen();
+  if (kind == VC_MSG_ERROR) return vcRed();
+  if (kind == VC_MSG_CONFIRM) return vcAmber();
+  return vcMuted();
 }
 
-uint16_t uiColorPanel() {
-  return gfx->color565(20, 31, 56);
+static uint16_t vcKindBubble(int kind) {
+  if (kind == VC_MSG_OK) return vcGreenDark();
+  if (kind == VC_MSG_ERROR) return vcRedBg();
+  if (kind == VC_MSG_CONFIRM) return vcAmberBg();
+  return vcSurface2();
 }
 
-uint16_t uiColorUserBubble() {
-  // These are preblended with the dark chat background to simulate a softer,
-  // translucent surface on a display without alpha blending.
-  return gfx->color565(28, 66, 112);
+static const char* vcKindLabel(int kind) {
+  if (kind == VC_MSG_OK) return "HECHO";
+  if (kind == VC_MSG_ERROR) return "NO VALIDO";
+  if (kind == VC_MSG_CONFIRM) return "CONFIRMA";
+  return "";
 }
 
-uint16_t uiColorReplyBubble() {
-  return gfx->color565(19, 89, 84);
+// Traduce los colores clasicos que usa el resto del firmware a la paleta.
+static uint16_t vcMapStatusColor(uint16_t color) {
+  if (color == RGB565_RED) return vcRed();
+  if (color == RGB565_GREEN) return vcGreen();
+  if (color == RGB565_YELLOW) return vcAmber();
+  if (color == RGB565_CYAN) return vcCyan();
+  return vcText();
 }
 
-uint16_t uiColorBubbleShadow() {
-  return gfx->color565(3, 7, 18);
+// Escribe texto centrado con la fuente nativa (con tildes) en una Y dada.
+static void vcCenteredText(const String& text, int y, uint16_t color, int size) {
+  drawCenteredLine(text, y, color, size);
 }
 
-uint16_t uiColorAccentBlue() {
-  return gfx->color565(79, 190, 255);
+static int vcTextWidth(const String& text, int size) {
+  return utf8VisibleLength(text) * 6 * size;
 }
 
-uint16_t uiColorAccentPink() {
-  return gfx->color565(236, 125, 255);
+// --- Barra superior: punto de conexion + hora a la izquierda, bateria a la derecha
+static void vcDrawTopBar(uint16_t bg) {
+  gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, bg);
+
+  const bool online = (WiFi.status() == WL_CONNECTED);
+  gfx->fillCircle(34, 26, 5, online ? vcGreen() : vcRed());
+
+  useUiTextStyle(vcText());
+  gfx->setCursor(48, 19);
+  printUiText(currentSpainTimeText());
+
+  drawBatteryIndicator();
 }
 
-uint16_t uiColorMutedText() {
-  return gfx->color565(155, 184, 214);
+// --- Pildora inferior (estado o pista) ------------------------------------
+static void vcDrawBottomPill(const String& text, uint16_t accent, uint16_t pillBg, uint16_t textColor) {
+  const String label = singleLineStatus(text);
+  const int pillH = 38;
+  const int textW = vcTextWidth(label, 2);
+  const int pillW = constrain(textW + 64, 160, gfx->width() - 40);
+  const int x = (gfx->width() - pillW) / 2;
+  const int y = gfx->height() - pillH - 14;
+
+  gfx->fillRoundRect(x, y, pillW, pillH, pillH / 2, pillBg);
+  gfx->fillCircle(x + 22, y + pillH / 2, 6, accent);
+
+  useUiTextStyle(textColor, pillBg);
+  gfx->setCursor(x + 38, y + 12);
+  printUiText(label);
 }
+
+// --- 1. Reposo: reloj grande ---------------------------------------------
+static void vcDrawIdleClockScreen() {
+  gfx->fillScreen(vcBlack());
+  vcDrawTopBar(vcBlack());
+
+  const String clock = currentSpainTimeText();
+  vcCenteredText(clock, 150, vcText(), 10);
+
+  const time_t now = time(nullptr);
+  if (now >= 1700000000) {
+    struct tm t;
+    localtime_r(&now, &t);
+    static const char* const days[] = {"Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"};
+    static const char* const months[] = {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
+    const String dateText = String(days[t.tm_wday]) + ", " + String(t.tm_mday) + " " + months[t.tm_mon];
+    vcCenteredText(dateText, 262, vcMuted(), 3);
+  }
+
+  if (statusText.length() > 0) {
+    vcDrawBottomPill(statusText, vcMapStatusColor(statusColor), vcSurface(), vcText());
+  } else {
+    vcDrawBottomPill("Pulsa BOOT y habla", vcGreen(), vcSurface(), vcText());
+  }
+}
+
+// --- 2. Escuchando: circulos cian con microfono ----------------------------
+static void vcDrawMicIcon(int cx, int cy, uint16_t color, uint16_t bg) {
+  // Soporte en U
+  gfx->fillCircle(cx, cy - 2, 26, color);
+  gfx->fillCircle(cx, cy - 2, 20, bg);
+  gfx->fillRect(cx - 27, cy - 30, 54, 28, bg);
+  // Capsula
+  gfx->fillRoundRect(cx - 12, cy - 36, 24, 44, 12, color);
+  // Pie
+  gfx->fillRect(cx - 2, cy + 23, 5, 10, color);
+  gfx->fillRoundRect(cx - 13, cy + 32, 27, 5, 2, color);
+}
+
+static void vcDrawListeningScreen() {
+  gfx->fillScreen(vcBlack());
+  vcDrawTopBar(vcBlack());
+
+  const int cx = gfx->width() / 2;
+  const int cy = 200;
+  gfx->fillCircle(cx, cy, 100, vcCyanDim());
+  gfx->fillCircle(cx, cy, 75, vcCyanMid());
+  gfx->fillCircle(cx, cy, 52, vcCyan());
+  vcDrawMicIcon(cx, cy, vcBlack(), vcCyan());
+
+  vcCenteredText("Te escucho...", 330, vcText(), 3);
+
+  // Onda de audio (estatica: no animamos mientras graba para no perder audio)
+  static const int bars[] = {14, 26, 40, 22, 34, 18, 30, 12};
+  const int barW = 8;
+  const int gap = 7;
+  const int total = 8 * barW + 7 * gap;
+  int x = cx - total / 2;
+  for (int h : bars) {
+    gfx->fillRoundRect(x, 395 - h / 2, barW, h, 4, vcCyan());
+    x += barW + gap;
+  }
+
+  vcDrawBottomPill("BOOT envia - PWR cancela", vcCyan(), vcSurface(), vcMuted());
+}
+
+// --- 3. Procesando: silo que se va llenando de pienso -----------------------
+// Geometria del silo (pantalla 410x502)
+static const int SILO_CX = 205;
+static const int SILO_BODY_X = SILO_CX - 56;
+static const int SILO_BODY_Y = 150;
+static const int SILO_BODY_W = 112;
+static const int SILO_BODY_H = 150;
+static const int SILO_WALL = 4;
+static const int SILO_IN_X = SILO_BODY_X + SILO_WALL;
+static const int SILO_IN_Y = SILO_BODY_Y + SILO_WALL;
+static const int SILO_IN_W = SILO_BODY_W - 2 * SILO_WALL;
+static const int SILO_IN_H = SILO_BODY_H - 2 * SILO_WALL;
+static const uint32_t SILO_FRAME_MS = 70;   // ~14 fps
+static const int SILO_FILL_FRAMES = 60;     // frames para llenarse
+static const int SILO_HOLD_FRAMES = 10;     // frames lleno antes de vaciar
+
+static bool vcProcessingSceneDrawn = false;
+static uint32_t vcSiloLastFrameMs = 0;
+static int vcSiloFrame = 0;
+
+static bool vcIsProcessing() {
+  if (appState != STATE_UPLOADING) {
+    return false;
+  }
+  return uploadTaskRunning || statusText.startsWith("Enviando");
+}
+
+static void vcDrawSiloInterior(int frame) {
+  const int cycle = SILO_FILL_FRAMES + SILO_HOLD_FRAMES;
+  const int f = frame % cycle;
+  const int level = (f >= SILO_FILL_FRAMES) ? SILO_IN_H : (SILO_IN_H * f) / SILO_FILL_FRAMES;
+  const int emptyH = SILO_IN_H - level;
+
+  // Parte vacia y parte llena (se repinta encima: sin parpadeo)
+  if (emptyH > 0) {
+    gfx->fillRect(SILO_IN_X, SILO_IN_Y, SILO_IN_W, emptyH, vcBlack());
+  }
+  if (level > 0) {
+    gfx->fillRect(SILO_IN_X, SILO_IN_Y + emptyH, SILO_IN_W, level, vcFeed());
+    // Textura de grano fija respecto al fondo del silo
+    for (int gy = 6; gy < level; gy += 12) {
+      const int rowOffset = ((gy / 12) % 2) * 9;
+      for (int gx = 6 + rowOffset; gx < SILO_IN_W - 4; gx += 18) {
+        gfx->fillRect(SILO_IN_X + gx, SILO_IN_Y + SILO_IN_H - gy, 3, 3, vcFeedDark());
+      }
+    }
+  }
+
+  // Aros de la chapa
+  for (int i = 1; i <= 3; i++) {
+    const int ry = SILO_IN_Y + (SILO_IN_H * i) / 4;
+    gfx->fillRect(SILO_IN_X, ry, SILO_IN_W, 2, (ry >= SILO_IN_Y + emptyH) ? vcFeedDark() : vcLine());
+  }
+
+  // Granos cayendo desde la boca del silo
+  if (emptyH > 12) {
+    for (int k = 0; k < 6; k++) {
+      const int gy = SILO_IN_Y + ((frame * 13 + k * 23) % (emptyH - 6));
+      const int gx = SILO_CX - 8 + ((k * 7 + frame * 3) % 16);
+      gfx->fillCircle(gx, gy, 2, vcFeed());
+    }
+  }
+}
+
+static void vcDrawProcessingScreen() {
+  gfx->fillScreen(vcBlack());
+  vcDrawTopBar(vcBlack());
+
+  // Tejado
+  gfx->fillTriangle(SILO_BODY_X - 8, SILO_BODY_Y, SILO_BODY_X + SILO_BODY_W + 8, SILO_BODY_Y, SILO_CX, SILO_BODY_Y - 46, vcMetal());
+  gfx->fillRect(SILO_CX - 6, SILO_BODY_Y - 58, 12, 14, vcMetalDark());
+  // Cuerpo (marco de chapa)
+  gfx->fillRoundRect(SILO_BODY_X, SILO_BODY_Y, SILO_BODY_W, SILO_BODY_H, 6, vcMetal());
+  // Tolva inferior con pienso
+  const int hopperTop = SILO_BODY_Y + SILO_BODY_H;
+  gfx->fillTriangle(SILO_BODY_X, hopperTop, SILO_BODY_X + SILO_BODY_W, hopperTop, SILO_CX, hopperTop + 40, vcMetal());
+  gfx->fillTriangle(SILO_BODY_X + 10, hopperTop, SILO_BODY_X + SILO_BODY_W - 10, hopperTop, SILO_CX, hopperTop + 30, vcFeed());
+  // Patas y suelo
+  gfx->fillRect(SILO_BODY_X + 6, hopperTop, 6, 52, vcMetalDark());
+  gfx->fillRect(SILO_BODY_X + SILO_BODY_W - 12, hopperTop, 6, 52, vcMetalDark());
+  gfx->fillRoundRect(SILO_CX - 90, hopperTop + 52, 180, 4, 2, vcLine());
+
+  vcDrawSiloInterior(vcSiloFrame);
+
+  vcCenteredText("Pensando...", 392, vcText(), 3);
+  vcCenteredText("Llenando el silo", 430, vcMuted(), 2);
+
+  vcProcessingSceneDrawn = true;
+  vcSiloLastFrameMs = millis();
+}
+
+// Se llama en cada vuelta del bucle principal (via updateIdleClockDisplay).
+// Devuelve true si la pantalla de procesando esta activa.
+static bool vcServiceProcessingAnimation() {
+  if (screenLocked || uiMode != UI_MODE_CHAT || reminderOverlay.visible || !vcIsProcessing()) {
+    return false;
+  }
+  if (!vcProcessingSceneDrawn) {
+    renderChatScreen();
+    return true;
+  }
+  const uint32_t now = millis();
+  if (now - vcSiloLastFrameMs < SILO_FRAME_MS) {
+    return true;
+  }
+  vcSiloLastFrameMs = now;
+  vcSiloFrame++;
+  vcDrawSiloInterior(vcSiloFrame);
+  return true;
+}
+
+// --- 7. Alarma de recordatorio a pantalla completa --------------------------
+static void vcDrawBellIcon(int cx, int cy, uint16_t color) {
+  gfx->fillCircle(cx, cy - 26, 4, color);              // asa
+  gfx->fillCircle(cx, cy - 6, 20, color);              // cupula
+  gfx->fillRect(cx - 20, cy - 6, 40, 22, color);       // cuerpo
+  gfx->fillRoundRect(cx - 28, cy + 14, 56, 8, 4, color);// borde
+  gfx->fillCircle(cx, cy + 28, 6, color);              // badajo
+}
+
+static void vcDrawReminderScreen() {
+  const uint16_t bg = vcAmber();
+  const uint16_t fg = vcAmberDark();
+  gfx->fillScreen(bg);
+
+  vcCenteredText("RECORDATORIO", 34, fg, 2);
+
+  const int cx = gfx->width() / 2;
+  gfx->fillCircle(cx, 128, 52, vcBlack());
+  vcDrawBellIcon(cx, 128, bg);
+
+  // scheduledAt llega como "DD-MM-YYYY HH:MM"
+  String timeText = "";
+  const String sched = reminderOverlay.scheduledAt;
+  if (sched.length() >= 5 && sched.charAt(sched.length() - 3) == ':') {
+    timeText = sched.substring(sched.length() - 5);
+  }
+  if (timeText.length() == 0) {
+    timeText = currentSpainTimeText();
+  }
+  vcCenteredText(timeText, 205, fg, 8);
+
+  const int maxLines = 3;
+  String lines[maxLines];
+  const int lineCount = splitTextIntoLines(reminderOverlay.text, lines, maxLines, 14);
+  if (lineCount <= 0) {
+    vcCenteredText("Alarma", 300, fg, 3);
+  } else {
+    for (int i = 0; i < lineCount; i++) {
+      vcCenteredText(lines[i], 290 + i * 32, fg, 3);
+    }
+  }
+
+  vcDrawBottomPill("Pulsa PWR para cerrar", bg, vcBlack(), bg);
+}
+
+uint16_t uiColorBackground() { return vcBlack(); }
+uint16_t uiColorHeader() { return vcBlack(); }
+uint16_t uiColorPanel() { return vcSurface(); }
+uint16_t uiColorUserBubble() { return vcGreenDark(); }
+uint16_t uiColorReplyBubble() { return vcSurface2(); }
+uint16_t uiColorBubbleShadow() { return vcBlack(); }
+uint16_t uiColorAccentBlue() { return vcCyan(); }
+uint16_t uiColorAccentPink() { return gfx->color565(236, 125, 255); }
+uint16_t uiColorMutedText() { return vcMuted(); }
 
 void drawChatBackdrop() {
   // Keep the conversation background flat.  The display renders many thin
@@ -480,79 +807,47 @@ void drawBatteryIndicator() {
     return;
   }
 
-  useDefaultTextStyle();
-
-  useDefaultTextStyle();
-  const int x = (gfx->width() - BATTERY_WIDGET_WIDTH) / 2;
-  const int y = BATTERY_WIDGET_MARGIN;
-
-  const uint16_t widgetColor = gfx->color565(19, 32, 63);
-  gfx->fillRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, widgetColor);
-  gfx->drawRoundRect(x, y, BATTERY_WIDGET_WIDTH, BATTERY_WIDGET_HEIGHT, 12, gfx->color565(40, 75, 120));
-
   String batteryLabel = "--%";
   if (batteryPercent >= 0) {
     batteryLabel = String(batteryPercent) + "%";
   }
-  if (batteryCharging) {
-    batteryLabel += "+";
+
+  uint16_t fillColor = vcGreen();
+  if (batteryPercent >= 0 && batteryPercent <= 20) {
+    fillColor = vcRed();
+  } else if (batteryPercent >= 0 && batteryPercent <= 50) {
+    fillColor = vcAmber();
+  } else if (batteryPercent < 0 && batteryUsbPresent) {
+    fillColor = vcCyan();
   }
 
-  uint16_t color = RGB565_WHITE;
-  if (batteryPercent >= 0) {
-    if (batteryPercent <= 20) {
-      color = RGB565_RED;
-    } else if (batteryPercent <= 50) {
-      color = RGB565_YELLOW;
-    } else {
-      color = RGB565_GREEN;
-    }
-  } else if (batteryUsbPresent) {
-    color = RGB565_CYAN;
-  }
-
-  const uint16_t outlineColor = gfx->color565(207, 229, 255);
-  const int iconX = x + 4;
-  const int iconY = y + 4;
-  const int iconW = 32;
+  const int iconW = 30;
   const int iconH = 14;
-  const int capW = 4;
-  const int capH = 8;
-  const int innerPadding = 2;
+  const int capW = 3;
+  const int iconX = gfx->width() - 28 - iconW - capW;
+  const int iconY = 19;
 
-  gfx->drawRoundRect(iconX, iconY, iconW, iconH, 3, outlineColor);
-  gfx->fillRoundRect(iconX + iconW, iconY + ((iconH - capH) / 2), capW, capH, 2, outlineColor);
+  gfx->fillRect(iconX - 80, 10, 80 + iconW + capW + 4, 32, vcBlack());
+  gfx->drawRoundRect(iconX, iconY, iconW, iconH, 3, vcText());
+  gfx->fillRect(iconX + iconW, iconY + 4, capW, iconH - 8, vcText());
 
   int fillLevel = 0;
   if (batteryPercent >= 0) {
-    fillLevel = map(constrain(batteryPercent, 0, 100), 0, 100, 0, iconW - (innerPadding * 2));
+    fillLevel = map(constrain(batteryPercent, 0, 100), 0, 100, 0, iconW - 4);
   } else if (batteryUsbPresent) {
-    fillLevel = (iconW - (innerPadding * 2)) / 3;
+    fillLevel = (iconW - 4) / 3;
   }
-
   if (fillLevel > 0) {
-    gfx->fillRoundRect(iconX + innerPadding, iconY + innerPadding, fillLevel, iconH - (innerPadding * 2), 2, color);
+    gfx->fillRect(iconX + 2, iconY + 2, fillLevel, iconH - 4, fillColor);
   }
 
   if (batteryCharging) {
-    gfx->setTextSize(1);
-    gfx->setTextColor(uiColorAccentBlue());
-    gfx->setCursor(iconX + 11, iconY + 10);
-    gfx->print("+");
+    batteryLabel += "+";
   }
-
-  gfx->setTextSize(2);
-  gfx->setTextColor(color);
-
-  int16_t x1, y1;
-  uint16_t w, h;
-  gfx->getTextBounds(batteryLabel, 0, 0, &x1, &y1, &w, &h);
-
-  const int textX = iconX + iconW + capW + 8;
-  const int textY = y + 16;
-
-  gfx->setCursor(textX, textY);
-  gfx->print(batteryLabel);
+  useUiTextStyle(vcText());
+  const int textW = vcTextWidth(batteryLabel, 2);
+  gfx->setCursor(iconX - 8 - textW, iconY - 1);
+  printUiText(batteryLabel);
 }
 
 void drawCenteredLine(const String& text, int centerY, uint16_t color, int textSize) {
@@ -870,13 +1165,20 @@ int chatBubbleHeightForMessage(int messageIndex) {
     return 0;
   }
 
+  String body;
+  const int kind = chatHistory[messageIndex].fromUser ? VC_MSG_NORMAL : vcMessageKind(chatHistory[messageIndex].text, &body);
+  if (kind == VC_MSG_NORMAL) {
+    body = chatHistory[messageIndex].text;
+  }
+
   String lines[CHAT_SPLIT_MAX_LINES];
-  const int lineCount = splitTextIntoLines(chatHistory[messageIndex].text, lines, CHAT_SPLIT_MAX_LINES, chatMaxCharsPerLine());
+  const int lineCount = splitTextIntoLines(body, lines, CHAT_SPLIT_MAX_LINES, chatMaxCharsPerLine());
   if (lineCount <= 0) {
     return 0;
   }
 
-  return (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y;
+  const int labelRow = (kind != VC_MSG_NORMAL) ? CHAT_LINE_HEIGHT : 0;
+  return (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y + labelRow;
 }
 
 int chatBubbleWidthForLines(const String lines[], int lineCount) {
@@ -998,93 +1300,27 @@ void scrollChatBy(int delta) {
 }
 
 void drawStatusBar() {
-  String status = singleLineStatus(statusText);
-  uint16_t barColor = statusColor;
-  if (status.length() == 0) {
-    status = currentSpainTimeText();
-    barColor = RGB565_CYAN;
+  gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, vcBlack());
+  if (statusText.length() > 0) {
+    vcDrawBottomPill(statusText, vcMapStatusColor(statusColor), vcSurface(), vcText());
+  } else {
+    vcDrawBottomPill("Pulsa BOOT y habla", vcGreen(), vcSurface(), vcText());
   }
-  const int barWidth = gfx->width() - 24;
-  const int barHeight = 30;
-  const int x = (gfx->width() - barWidth) / 2;
-  const int y = gfx->height() - barHeight - 12;
-
-  gfx->fillRoundRect(x + 2, y + 3, barWidth, barHeight, 14, uiColorBubbleShadow());
-  gfx->fillRoundRect(x, y, barWidth, barHeight, 14, uiColorPanel());
-  gfx->drawRoundRect(x, y, barWidth, barHeight, 14, gfx->color565(47, 75, 116));
-  gfx->fillRoundRect(x + 4, y + 4, 5, barHeight - 8, 2, barColor);
-
-  useUiTextStyle(barColor, uiColorPanel());
-
-  int16_t x1, y1;
-  uint16_t w, h;
-  const String displayStatus = sanitizeDisplayText(status, false);
-  gfx->getTextBounds(asciiTextForNativeFont(displayStatus), 0, 0, &x1, &y1, &w, &h);
-  const int textX = (gfx->width() - w) / 2;
-  const int textY = y + 19;
-
-  gfx->setCursor(textX, textY);
-  printUiText(displayStatus);
 }
 
 void drawReminderOverlay() {
   if (!reminderOverlay.visible || gfx == nullptr) {
     return;
   }
-
-  const int overlayMargin = 12;
-  const int overlayWidth = gfx->width() - (overlayMargin * 2);
-  const int maxTextLines = 5;
-  const int maxCharsPerLine = 14;
-  String lines[maxTextLines];
-  const int textLineHeight = 30;
-  const int lineCount = splitTextIntoLines(reminderOverlay.text, lines, maxTextLines, maxCharsPerLine);
-  const bool hasText = lineCount > 0;
-  const bool hasSchedule = reminderOverlay.scheduledAt.length() > 0;
-  const int headerHeight = 34;
-  const int footerHeight = 36;
-  const int contentHeight = hasText ? (lineCount * textLineHeight) : 0;
-  const int overlayHeight = headerHeight + contentHeight + footerHeight + (hasSchedule ? 20 : 0) + 28;
-  const int overlayX = overlayMargin;
-  const int overlayY = (gfx->height() - overlayHeight) / 2;
-  const uint16_t panelColor = gfx->color565(16, 28, 36);
-  const uint16_t accentColor = gfx->color565(255, 210, 70);
-  const uint16_t titleColor = gfx->color565(255, 238, 170);
-  const uint16_t scheduleColor = gfx->color565(110, 220, 220);
-  const String formattedSchedule = formatReminderScheduleText(reminderOverlay.scheduledAt);
-
-  gfx->fillRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, panelColor);
-  gfx->drawRoundRect(overlayX, overlayY, overlayWidth, overlayHeight, 14, accentColor);
-  gfx->fillRoundRect(overlayX + 12, overlayY + 10, overlayWidth - 24, 24, 10, gfx->color565(38, 54, 66));
-  gfx->fillCircle(overlayX + 26, overlayY + 22, 5, accentColor);
-
-  useUiTextStyle(titleColor, gfx->color565(38, 54, 66));
-  gfx->setCursor(overlayX + 40, overlayY + 26);
-  printUiText("Recordatorio");
-
-  if (hasSchedule) {
-    useUiTextStyle(scheduleColor, panelColor);
-    gfx->setCursor(overlayX + 18, overlayY + 52);
-    printUiText(singleLineStatus(formattedSchedule));
-  }
-
-  useUiTextStyle(RGB565_WHITE, panelColor);
-  const int firstTextY = overlayY + (hasSchedule ? 82 : 58);
-  if (hasText) {
-    for (int i = 0; i < lineCount; i++) {
-      gfx->setCursor(overlayX + 18, firstTextY + (i * textLineHeight));
-      printUiText(lines[i]);
-    }
-  }
-
-  const int footerY = overlayY + overlayHeight - 36;
-  gfx->fillRect(overlayX + 12, footerY - 8, overlayWidth - 24, 1, gfx->color565(54, 70, 80));
-  useUiTextStyle(RGB565_GREEN, panelColor);
-  gfx->setCursor(overlayX + 18, footerY + 14);
-  printUiText("PWR cerrar");
+  vcDrawReminderScreen();
 }
 
 void updateIdleClockDisplay() {
+  // Animacion del silo mientras Brain procesa el audio (no bloquea nada).
+  if (vcServiceProcessingAnimation()) {
+    return;
+  }
+
   if (screenLocked || appState != STATE_IDLE || statusText.length() > 0) {
     return;
   }
@@ -1111,18 +1347,29 @@ void drawChatMessages() {
   int cursorBottom = viewportBottom + chatScrollOffset;
 
   for (int index = chatHistoryCount - 1; index >= 0; index--) {
+    const bool fromUser = chatHistory[index].fromUser;
+    String body;
+    const int kind = fromUser ? VC_MSG_NORMAL : vcMessageKind(chatHistory[index].text, &body);
+    if (kind == VC_MSG_NORMAL) {
+      body = chatHistory[index].text;
+    }
+
     String lines[CHAT_SPLIT_MAX_LINES];
-    const int lineCount = splitTextIntoLines(chatHistory[index].text, lines, CHAT_SPLIT_MAX_LINES, maxCharsPerLine);
+    const int lineCount = splitTextIntoLines(body, lines, CHAT_SPLIT_MAX_LINES, maxCharsPerLine);
     if (lineCount <= 0) {
       continue;
     }
 
-    const int bubbleWidth = chatBubbleWidthForLines(lines, lineCount);
-    const bool fromUser = chatHistory[index].fromUser;
+    const int labelRow = (kind != VC_MSG_NORMAL) ? CHAT_LINE_HEIGHT : 0;
+    int bubbleWidth = chatBubbleWidthForLines(lines, lineCount);
+    if (kind != VC_MSG_NORMAL) {
+      const int labelWidth = vcTextWidth(vcKindLabel(kind), 2) + 22 + (CHAT_BUBBLE_TEXT_PADDING_X * 2);
+      bubbleWidth = max(bubbleWidth, min(labelWidth, (gfx->width() * 82) / 100));
+    }
     const int bubbleX = fromUser
       ? gfx->width() - CHAT_BUBBLE_SIDE_MARGIN - bubbleWidth
       : CHAT_BUBBLE_SIDE_MARGIN;
-    const int bubbleHeight = (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y;
+    const int bubbleHeight = (lineCount * CHAT_LINE_HEIGHT) + CHAT_BUBBLE_PADDING_Y + labelRow;
     const int bubbleY = cursorBottom - bubbleHeight;
     const int bubbleBottom = cursorBottom;
 
@@ -1137,11 +1384,7 @@ void drawChatMessages() {
 
     const int visibleTop = max(bubbleY, viewportTop);
     const int visibleBottom = min(bubbleBottom, viewportBottom);
-
-    const uint16_t bubbleColor = fromUser ? uiColorUserBubble() : uiColorReplyBubble();
-    // A 2 px radius avoids the visibly stepped rings that large rounded
-    // rectangles produce on this display, while keeping the bubble softened.
-    const int cornerRadius = 2;
+    const uint16_t bubbleColor = fromUser ? uiColorUserBubble() : vcKindBubble(kind);
 
     fillChatBubbleClipped(
       bubbleX,
@@ -1150,14 +1393,32 @@ void drawChatMessages() {
       bubbleBottom,
       visibleTop,
       visibleBottom,
-      cornerRadius,
+      VC_BUBBLE_RADIUS,
       bubbleColor
     );
-    useChatTextStyle(RGB565_WHITE, bubbleColor);
 
+    if (kind != VC_MSG_NORMAL) {
+      const uint16_t accent = vcKindAccent(kind);
+      // Franja de color a la izquierda
+      const int stripeTop = max(bubbleY + 10, visibleTop);
+      const int stripeBottom = min(bubbleBottom - 10, visibleBottom);
+      if (stripeBottom > stripeTop) {
+        gfx->fillRect(bubbleX + 6, stripeTop, 4, stripeBottom - stripeTop, accent);
+      }
+      // Etiqueta: punto + texto
+      const int labelY = bubbleY + 18;
+      if (labelY >= viewportTop && labelY + 16 <= viewportBottom) {
+        gfx->fillCircle(bubbleX + CHAT_BUBBLE_TEXT_PADDING_X + 5, labelY + 7, 5, accent);
+        useUiTextStyle(accent, bubbleColor);
+        gfx->setCursor(bubbleX + CHAT_BUBBLE_TEXT_PADDING_X + 16, labelY);
+        printUiText(vcKindLabel(kind));
+      }
+    }
+
+    useChatTextStyle(vcText(), bubbleColor);
     for (int lineIndex = 0; lineIndex < lineCount; lineIndex++) {
       const int textX = bubbleX + CHAT_BUBBLE_TEXT_PADDING_X;
-      const int textY = bubbleY + 20 + (lineIndex * CHAT_LINE_HEIGHT);
+      const int textY = bubbleY + 20 + labelRow + (lineIndex * CHAT_LINE_HEIGHT);
       const int textBottom = textY + (8 * CHAT_TEXT_SIZE);
       if (textY >= viewportTop && textBottom <= viewportBottom) {
         gfx->setCursor(textX, textY);
@@ -1173,14 +1434,39 @@ void renderChatScreen() {
   if (screenLocked || uiMode != UI_MODE_CHAT) {
     return;
   }
+
+  vcProcessingSceneDrawn = false;
+
+  // 7. Alarma de recordatorio: ocupa toda la pantalla
+  if (reminderOverlay.visible) {
+    vcDrawReminderScreen();
+    return;
+  }
+
+  // 2. Grabando
+  if (appState == STATE_RECORDING) {
+    vcDrawListeningScreen();
+    return;
+  }
+
+  // 3. Esperando respuesta de Brain: silo llenandose
+  if (vcIsProcessing()) {
+    vcDrawProcessingScreen();
+    return;
+  }
+
+  // 1. Reposo sin conversacion: reloj grande
+  if (chatHistoryCount == 0) {
+    vcDrawIdleClockScreen();
+    return;
+  }
+
+  // 4. Conversacion
   gfx->fillScreen(uiColorBackground());
   drawChatBackdrop();
   drawChatMessages();
-  gfx->fillRect(0, 0, gfx->width(), CHAT_AREA_TOP, uiColorHeader());
-  gfx->fillRect(0, gfx->height() - CHAT_AREA_BOTTOM_MARGIN, gfx->width(), CHAT_AREA_BOTTOM_MARGIN, uiColorHeader());
-  drawBatteryIndicator();
+  vcDrawTopBar(vcBlack());
   drawStatusBar();
-  drawReminderOverlay();
 }
 
 void setStatusMessage(const String& text, uint16_t color) {
@@ -1635,5 +1921,3 @@ bool handleWifiUiTouch() {
   wifiUiLastY = touchPoint.y;
   return true;
 }
-
-
