@@ -8,7 +8,7 @@ try:
 except ImportError:
     ZoneInfo = None
 
-from PedidoPienso.PedidoPiensoMatching import resolve_pedido
+from PedidoPienso.PedidoPiensoMatching import match_farm, resolve_pedido
 
 MIN_PEDIDO_KG = 5000.0
 MAX_PEDIDO_KG = 27000.0
@@ -1203,13 +1203,102 @@ class PedidoPiensoAgent:
                 )
             return
 
-        # TODO participantes (opcional):
-        # Implementar aqui las consultas informativas opcionales:
-        # - PP_INFO_FARMS
-        # - PP_INFO_SILOS
-        # - PP_INFO_PROGRAM
+        try:
+            if estado == "PP_INFO_FARMS":
+                self._info_farms()
+            elif estado == "PP_INFO_SILOS":
+                self._info_silos()
+            elif estado == "PP_INFO_PROGRAM":
+                self._info_program()
+            else:
+                self.set_message("No puedo consultar eso ahora.")
+        except Exception as exc:
+            if self.logger:
+                self.logger.warning("Error en consulta %s: %s", estado, exc)
+            self.set_message(
+                "No he podido consultar los datos. Inténtalo de nuevo.",
+                "No he podido consultarlo.",
+            )
+
+    def _info_farms(self):
+        farms = (self.brain_api["get_farms"](vigente_only=True) or {}).get("farms") or []
+        if not farms:
+            self.set_message("No hay granjas vigentes.")
+            return
+        lineas = [f"{f.get('Granja')} {f.get('Nombre')}" for f in farms[:8]]
+        extra = f"\n(+{len(farms) - 8} más)" if len(farms) > 8 else ""
         self.set_message(
-            f"Consulta informativa {estado} no implementada todavia."
+            "Granjas vigentes:\n" + "\n".join(lineas) + extra,
+            f"Hay {len(farms)} granjas vigentes. Te las muestro en pantalla.",
+        )
+
+    def _resolve_info_farm(self):
+        """Busca la granja de la consulta: primero en el pedido, si no en el texto."""
+        pedidos = self.chatGPTResponse["ModelParms"].get("Pedido") or []
+        error = "¿De qué granja? Dime el código o el nombre."
+        granja_pedido = self._clean_str(pedidos[0].get("Granja")) if pedidos else ""
+        if granja_pedido:
+            farm, err = match_farm(granja_pedido, self.brain_api)
+            if farm:
+                return farm, None
+            error = err or error
+        if self.userMessageText:
+            # El texto completo solo sirve si encuentra la granja; si no, no
+            # mostramos su error ("No encuentro la granja 'quins silos...'").
+            farm, _ = match_farm(self.userMessageText, self.brain_api)
+            if farm:
+                return farm, None
+        return None, error
+
+    def _info_silos(self):
+        farm, error = self._resolve_info_farm()
+        if not farm:
+            self.set_message(error)
+            return
+        granja = str(farm.get("Granja"))
+        silos = (self.brain_api["get_farm_silos"](granja) or {}).get("silos") or []
+        if not silos:
+            self.set_message(f"La granja {granja} no tiene silos.")
+            return
+        lineas = [f"Silo {s.get('Silo')}: {s.get('Capacidad')} kg" for s in silos]
+        self.set_message(
+            f"Silos de {granja} {farm.get('Nombre')}:\n" + "\n".join(lineas),
+            f"La granja {granja} tiene {len(silos)} silos.",
+        )
+
+    def _info_program(self):
+        farm, error = self._resolve_info_farm()
+        if not farm:
+            self.set_message(error)
+            return
+        granja = str(farm.get("Granja"))
+        prog_resp = self.brain_api["get_farm_program"](granja) or {}
+        prog = prog_resp.get("program") if isinstance(prog_resp.get("program"), dict) else prog_resp
+        tipo = str(prog.get("program_type") or farm.get("TipoGranja") or "").upper()
+        rows = prog.get("rows") or []
+        if not rows:
+            self.set_message(f"La granja {granja} no tiene programa.")
+            return
+
+        if tipo == "MADRES":
+            lineas = [
+                f"Silo {r.get('Silo')}: {r.get('Pienso')}"
+                for r in sorted(rows, key=lambda r: int(r.get("Silo") or 0))
+            ]
+            self.set_message(
+                f"Programa MADRES {granja}:\n" + "\n".join(lineas),
+                f"La granja {granja} es de madres. Te muestro el pienso de cada silo.",
+            )
+            return
+
+        lineas = []
+        for r in sorted(rows, key=lambda r: int(r.get("Etapa") or 0)):
+            pendiente = max(0, int(r.get("Prevista") or 0) - int(r.get("Real") or 0))
+            lineas.append(f"E{r.get('Etapa')} {r.get('Pienso')}: faltan {pendiente} kg")
+        hint = self._get_farm_stage_hint(granja).strip()
+        self.set_message(
+            f"Programa ENGORDE {granja}:\n" + "\n".join(lineas),
+            f"Granja {granja}. {hint}" if hint else f"Programa de la granja {granja}.",
         )
 
     def createPedido(self, pedido):
