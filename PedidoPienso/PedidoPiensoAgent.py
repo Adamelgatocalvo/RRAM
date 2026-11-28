@@ -1,7 +1,14 @@
 import copy
 import math
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
+
+from PedidoPienso.PedidoPiensoMatching import resolve_pedido
 
 MIN_PEDIDO_KG = 5000.0
 MAX_PEDIDO_KG = 27000.0
@@ -490,6 +497,7 @@ class PedidoPiensoAgent:
         self.prevState = self.load_previous_state()
         self.chatGPTResponse = copy.deepcopy(self.prevState)
         self.delete_conversation_requested = False
+        self._multiple_farms_error = ""
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -697,6 +705,69 @@ class PedidoPiensoAgent:
                     return False
         return True
 
+    @staticmethod
+    def _now_spain():
+        if ZoneInfo is not None:
+            try:
+                return datetime.now(ZoneInfo("Europe/Madrid")).replace(tzinfo=None)
+            except Exception:
+                pass
+        return datetime.now()
+
+    @classmethod
+    def _compute_delivery_date(cls, raw_fecha="", now=None):
+        """Calcula FechaPedido (YYYYMMDD) con corte a las 13:00 y excepcion de viernes/fin de semana."""
+        ref = now or cls._now_spain()
+        after_cutoff = ref.hour >= 13
+        clean = cls._normalize_fecha(raw_fecha)
+
+        if re.fullmatch(r"\d{8}", clean):
+            try:
+                target = datetime.strptime(clean, "%Y%m%d")
+                if target.weekday() >= 5:
+                    days_to_monday = 7 - target.weekday()
+                    target = target + timedelta(days=days_to_monday + (1 if after_cutoff else 0))
+                return target.strftime("%Y%m%d")
+            except ValueError:
+                pass
+
+        if ref.weekday() == 4:  # Viernes
+            target = ref + timedelta(days=4 if after_cutoff else 3)
+        else:
+            target = ref + timedelta(days=2 if after_cutoff else 1)
+            while target.weekday() >= 5:
+                target = target + timedelta(days=1)
+        return target.strftime("%Y%m%d")
+
+    def _get_farm_stage_hint(self, granja_code):
+        """Mensaje informativo opcional (etapa actual, pienso y pendiente) para ENGORDE."""
+        get_program = self.brain_api.get("get_farm_program") if isinstance(self.brain_api, dict) else None
+        if not callable(get_program) or not granja_code:
+            return ""
+        try:
+            prog_resp = get_program(granja_code) or {}
+        except Exception:
+            return ""
+        prog = prog_resp.get("program") if isinstance(prog_resp.get("program"), dict) else prog_resp
+        if str(prog.get("program_type") or "").upper() != "ENGORDE":
+            return ""
+        rows = prog.get("rows") or []
+        if not rows:
+            return ""
+
+        positive_rows = [r for r in rows if (r.get("Real") or 0) > 0]
+        if positive_rows:
+            current_row = max(positive_rows, key=lambda r: int(r.get("Etapa") or 0))
+        else:
+            current_row = min(rows, key=lambda r: int(r.get("Etapa") or 999))
+
+        etapa = current_row.get("Etapa")
+        pienso = current_row.get("Pienso") or ""
+        prevista = float(current_row.get("Prevista") or 0)
+        real = float(current_row.get("Real") or 0)
+        pendiente = max(0, int(round(prevista - real)))
+        return f"Etapa {etapa}, pienso {pienso}, pendiente {pendiente} kg. "
+
     def _missing_field_prompt(self, pedido):
         if not pedido.get("Granja"):
             return (
@@ -704,9 +775,10 @@ class PedidoPiensoAgent:
                 "¿Para qué granja es el pedido?",
             )
         if not pedido.get("Lineas"):
+            hint = self._get_farm_stage_hint(pedido["Granja"])
             return (
-                f"Granja {pedido['Granja']}. ¿Qué pienso, kilos y silo quieres?",
-                "¿Qué pienso, kilos y silo quieres?",
+                f"Granja {pedido['Granja']}. {hint}¿Qué pienso, kilos y silo quieres?",
+                f"Granja {pedido['Granja']}. {hint}¿Qué pienso y cuántos kilos?",
             )
         for idx, linea in enumerate(pedido["Lineas"], start=1):
             if not linea.get("Pienso"):
@@ -742,7 +814,8 @@ class PedidoPiensoAgent:
         )
 
     def _format_pedido_summary(self, pedido):
-        partes_lineas = []
+        text_lines = []
+        voice_parts = []
         total_kg = 0.0
         for linea in pedido.get("Lineas", []):
             pienso = linea.get("Pienso", "")
@@ -753,20 +826,23 @@ class PedidoPiensoAgent:
                     total_kg += float(kg)
                 except (TypeError, ValueError):
                     pass
-                partes_lineas.append(f"{pienso}: {kg} kg al silo {silo}")
+                text_lines.append(f"{pienso}: {kg} kg silo {silo}")
+                voice_parts.append(f"{kg} kilos de {pienso} en silo {silo}")
 
-        resumen_lineas = "; ".join(partes_lineas)
         total_display = int(total_kg) if total_kg.is_integer() else total_kg
-        lote_txt = f", lote {pedido['LoteGranja']}" if pedido.get("LoteGranja") else ""
-        obs_txt = f" ({pedido['Observaciones']})" if pedido.get("Observaciones") else ""
+        lote_txt = f" · lote {pedido['LoteGranja']}" if pedido.get("LoteGranja") else ""
+        fecha = self._normalize_fecha(pedido.get("FechaPedido"))
+        fecha_short = f"{fecha[6:8]}/{fecha[4:6]}" if len(fecha) == 8 else fecha
+        entrega_txt = f" · entrega {fecha_short}" if fecha_short else ""
+        obs_txt = f"\nObs: {pedido['Observaciones']}" if pedido.get("Observaciones") else ""
 
-        text = (
-            f"Resumen: granja {pedido['Granja']}{lote_txt}. "
-            f"{resumen_lineas}. Total {total_display} kg{obs_txt}. ¿Confirmas?"
-        )
+        header = f"Pedido granja {pedido['Granja']}{lote_txt}"
+        body = "\n".join(text_lines)
+        footer = f"Total {total_display} kg{entrega_txt}{obs_txt}\n¿Confirmo?"
+        text = f"{header}\n{body}\n{footer}"
         voice = (
-            f"Granja {pedido['Granja']}{lote_txt}, {resumen_lineas}, "
-            f"total {total_display} kilos. ¿Confirmas el pedido?"
+            f"{total_display} kilos para granja {pedido['Granja']}: "
+            f"{', '.join(voice_parts)}. ¿Confirmo?"
         )
         return text, voice
 
@@ -789,6 +865,18 @@ class PedidoPiensoAgent:
                 estado = "PP_WAITING_REQUEST"
 
         raw_pedidos = raw_parms.get("Pedido")
+        self._multiple_farms_error = ""
+        if isinstance(raw_pedidos, list) and len(raw_pedidos) > 1:
+            distinct_farms = {
+                self._clean_str(p.get("Granja")).lower()
+                for p in raw_pedidos
+                if isinstance(p, dict) and self._clean_str(p.get("Granja"))
+            }
+            if len(distinct_farms) > 1:
+                self._multiple_farms_error = (
+                    "Solo se puede hacer un pedido para una única granja. Indica una sola granja."
+                )
+
         current_pedido = (
             self._normalize_pedido(raw_pedidos[0])
             if isinstance(raw_pedidos, list) and raw_pedidos
@@ -866,11 +954,8 @@ class PedidoPiensoAgent:
         return [str(errors)]
 
     def resolvePedido(self, pedido):
-        # TODO Persona 2:
-        # Resolver Granja, Pienso y Silo con matching difuso contra brain_api,
-        # validar granja unica/vigente y resolver LoteGranja.
-        # Debe devolver (pedido_resuelto, lista_errores_o_aclaraciones).
-        return pedido, []
+        # Persona 2: matching difuso (granja, pienso, silo), vigencia y lotes activos.
+        return resolve_pedido(pedido, self.brain_api)
 
     def validatePedido(self, pedido):
         # TODO Persona 3:
@@ -909,6 +994,12 @@ class PedidoPiensoAgent:
         if llm_estado in self.INFO_STATES:
             model_parms["Validado"] = "No"
             self.handle_info_state(llm_estado)
+            return
+
+        if self._multiple_farms_error:
+            model_parms["Estado"] = "PP_CAPTURE"
+            model_parms["Validado"] = "No"
+            self.set_message(self._multiple_farms_error)
             return
 
         pedidos = model_parms["Pedido"]
@@ -951,8 +1042,7 @@ class PedidoPiensoAgent:
                     self.set_message(validation_errors[0])
                     return
 
-                if not pedido.get("FechaPedido"):
-                    pedido["FechaPedido"] = datetime.now().strftime("%Y%m%d")
+                pedido["FechaPedido"] = self._compute_delivery_date(pedido.get("FechaPedido"))
 
                 model_parms["Pedido"] = [pedido]
                 model_parms["Estado"] = "PP_CREATE"
@@ -1006,8 +1096,7 @@ class PedidoPiensoAgent:
             self.set_message(msg_txt, msg_voz)
             return
 
-        if not pedido.get("FechaPedido"):
-            pedido["FechaPedido"] = datetime.now().strftime("%Y%m%d")
+        pedido["FechaPedido"] = self._compute_delivery_date(pedido.get("FechaPedido"))
 
         # 5. Todo valido: pasar a PP_CONFIRM y mostrar resumen (nunca PP_CREATE directo).
         model_parms["Pedido"] = [pedido]
@@ -1101,8 +1190,8 @@ class PedidoPiensoAgent:
             else:
                 resumen_txt, resumen_voz = self._format_pedido_summary(pedidos[0])
                 self.set_message(
-                    resumen_txt.replace(" ¿Confirmas?", ""),
-                    resumen_voz.replace(" ¿Confirmas el pedido?", ""),
+                    resumen_txt.replace("\n¿Confirmo?", ""),
+                    resumen_voz.replace(" ¿Confirmo?", ""),
                 )
             return
 
@@ -1130,9 +1219,7 @@ class PedidoPiensoAgent:
                     }
                 )
 
-        fecha_pedido = self._normalize_fecha(pedido.get("FechaPedido")) or datetime.now().strftime(
-            "%Y%m%d"
-        )
+        fecha_pedido = self._compute_delivery_date(pedido.get("FechaPedido"))
         return self.brain_api["create_pedido"](
             granja=self._clean_str(pedido.get("Granja")),
             fecha_pedido=fecha_pedido,
