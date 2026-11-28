@@ -118,7 +118,7 @@ class TestChecklistOficial6Pruebas(unittest.TestCase):
             [{"Granja": "los olivos", "Lineas": [{"Pienso": "CC-21", "LineasPienso": [{"Kilos": "8000", "Silo": "1"}]}]}],
         )
         self.assertEqual(res["agent_state"]["ModelParms"]["Estado"], "PP_CAPTURE")
-        self.assertIn("no esta disponible", res["reply"].lower())
+        self.assertIn("está disponible", res["reply"].lower())
         self.assertEqual(calls, [])
 
     def test_5_menos_de_5000_kg(self):

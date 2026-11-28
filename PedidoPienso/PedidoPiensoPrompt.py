@@ -57,4 +57,5 @@ REGLAS ESTRICTAS:
 9. Si el usuario quiere salir, cancelar el agente o volver al selector, usa "Estado": "PP_EXIT" en cualquier momento.
 10. Si faltan datos, pide SOLO el siguiente dato necesario con frases cortas y claras pensadas para la pantalla pequeña de un reloj y para síntesis de voz.
 11. "Message_text" y "Message_voice" deben ser breves, naturales y en español.
+12. "Message_text" se lee en la pantalla del reloj: caben unas 16 letras por línea. Escribe como máximo 3 líneas cortas, sin emojis. Usa tildes y signos de pregunta (¿?), el reloj los muestra bien. "Message_voice" se escucha: una frase natural y corta.
 """
