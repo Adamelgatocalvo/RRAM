@@ -1,6 +1,411 @@
 import copy
+import math
 import re
 from datetime import datetime
+
+MIN_PEDIDO_KG = 5000.0
+MAX_PEDIDO_KG = 27000.0
+
+
+def _fail(error_text, error_voice=None, normalized_pedido=None, farm_info=None):
+    return {
+        "valid": False,
+        "error_text": error_text,
+        "error_voice": error_voice or error_text,
+        "normalized_pedido": normalized_pedido,
+        "flat_lines": [],
+        "total_kilos": 0.0,
+        "farm_info": farm_info or {},
+    }
+
+
+def _parse_positive_kilos(raw_kilos):
+    if isinstance(raw_kilos, bool) or raw_kilos is None:
+        return None
+    if isinstance(raw_kilos, (int, float)):
+        value = float(raw_kilos)
+    elif isinstance(raw_kilos, str):
+        cleaned = raw_kilos.strip().replace(",", ".")
+        if not cleaned:
+            return None
+        try:
+            value = float(cleaned)
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def _normalize_silo_id(raw_silo):
+    if raw_silo is None:
+        return ""
+    silo = str(raw_silo).strip()
+    if silo.isdigit():
+        return str(int(silo))
+    return silo
+
+
+def _format_kg(value):
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:g}"
+
+
+def _parse_and_normalize_lines(pedido):
+    """Valida la estructura Lineas / LineasPienso (Regla 2) y normaliza tipos."""
+    if not isinstance(pedido, dict):
+        return None, None, _fail("El pedido no tiene un formato valido.")
+
+    granja = str(pedido.get("Granja") or "").strip()
+    if not granja:
+        return None, None, _fail(
+            "Falta indicar la granja del pedido.",
+            "Indica la granja del pedido.",
+        )
+
+    raw_lineas = pedido.get("Lineas")
+    if not isinstance(raw_lineas, list) or not raw_lineas:
+        return None, None, _fail(
+            "El pedido debe incluir al menos una linea de pienso.",
+            "Indica el pienso, los kilos y el silo.",
+        )
+
+    normalized_lineas = []
+    flat_lines = []
+
+    for linea in raw_lineas:
+        if not isinstance(linea, dict):
+            return None, None, _fail("Formato invalido en una linea de pienso.")
+
+        pienso = str(linea.get("Pienso") or "").strip()
+        if not pienso:
+            return None, None, _fail(
+                "Falta indicar el codigo de pienso en una linea.",
+                "Indica que pienso quieres pedir.",
+            )
+
+        sublineas = linea.get("LineasPienso")
+        if not isinstance(sublineas, list) or not sublineas:
+            return None, None, _fail(
+                f"Falta indicar kilos y silo para el pienso {pienso}.",
+                f"Indica kilos y silo para {pienso}.",
+            )
+
+        normalized_sublineas = []
+        for sub in sublineas:
+            if not isinstance(sub, dict):
+                return None, None, _fail(
+                    f"Formato invalido de kilos o silo en el pienso {pienso}."
+                )
+
+            kilos = _parse_positive_kilos(sub.get("Kilos"))
+            if kilos is None:
+                return None, None, _fail(
+                    f"Los kilos de {pienso} deben ser un numero positivo.",
+                    "Los kilos deben ser mayores que cero.",
+                )
+
+            silo = _normalize_silo_id(sub.get("Silo"))
+            if not silo:
+                return None, None, _fail(
+                    f"Falta indicar el silo para los {_format_kg(kilos)} kg de {pienso}.",
+                    f"Indica el silo para {pienso}.",
+                )
+
+            normalized_sublineas.append({"Kilos": kilos, "Silo": silo})
+            flat_lines.append({"pienso": pienso, "kilos": kilos, "silo": silo})
+
+        normalized_lineas.append(
+            {"Pienso": pienso, "LineasPienso": normalized_sublineas}
+        )
+
+    normalized_pedido = {
+        "Granja": granja,
+        "FechaPedido": str(pedido.get("FechaPedido") or "").strip(),
+        "LoteGranja": str(pedido.get("LoteGranja") or "").strip(),
+        "Lineas": normalized_lineas,
+        "Observaciones": str(pedido.get("Observaciones") or "").strip(),
+    }
+    return normalized_pedido, flat_lines, None
+
+
+def _validate_total_kilos(flat_lines):
+    """Valida la Regla 8: total entre 5000 y 27000 kg."""
+    total_kilos = sum(line["kilos"] for line in flat_lines)
+    if total_kilos < MIN_PEDIDO_KG:
+        return total_kilos, (
+            f"El pedido suma {_format_kg(total_kilos)} kg y el minimo es 5000 kg.",
+            f"El total son {_format_kg(total_kilos)} kilos y el minimo es 5000.",
+        )
+    if total_kilos > MAX_PEDIDO_KG:
+        return total_kilos, (
+            f"El pedido suma {_format_kg(total_kilos)} kg y el maximo por pedido es 27000 kg.",
+            "El total supera el maximo de 27000 kilos por pedido.",
+        )
+    return total_kilos, None
+
+
+def _validate_silos(granja, flat_lines, brain_api):
+    """Valida la Regla 5: existencia de silos y suma por silo <= Capacidad."""
+    silos_resp = brain_api["get_farm_silos"](granja)
+    silos = silos_resp.get("silos") or []
+    capacity_by_silo = {
+        _normalize_silo_id(s.get("Silo")): float(s.get("Capacidad") or 0)
+        for s in silos
+        if _normalize_silo_id(s.get("Silo"))
+    }
+
+    if not capacity_by_silo:
+        return (
+            f"La granja {granja} no tiene silos registrados.",
+            "Esa granja no tiene silos disponibles.",
+        )
+
+    kilos_by_silo = {}
+    for line in flat_lines:
+        silo = line["silo"]
+        kilos_by_silo[silo] = kilos_by_silo.get(silo, 0.0) + line["kilos"]
+
+    for silo, total_silo_kg in kilos_by_silo.items():
+        if silo not in capacity_by_silo:
+            return (
+                f"El silo {silo} no pertenece a la granja {granja}.",
+                f"El silo {silo} no existe en esa granja.",
+            )
+        capacidad = capacity_by_silo[silo]
+        if total_silo_kg > capacidad:
+            return (
+                f"El silo {silo} admite hasta {_format_kg(capacidad)} kg y el pedido asigna {_format_kg(total_silo_kg)} kg.",
+                f"El silo {silo} supera su capacidad de {_format_kg(capacidad)} kilos.",
+            )
+    return None
+
+
+def _validate_madres_program(granja, flat_lines, rows, piensos_by_code):
+    """Valida la Regla 6 para circuito MADRES: cada (Pienso, Silo) permitido."""
+    allowed_pairs = {
+        (str(r.get("Pienso") or "").strip(), _normalize_silo_id(r.get("Silo")))
+        for r in rows
+        if r.get("Pienso") is not None and _normalize_silo_id(r.get("Silo"))
+    }
+
+    for line in flat_lines:
+        pienso = line["pienso"]
+        silo = line["silo"]
+        pienso_info = piensos_by_code[pienso]
+        if pienso_info.get("Etapa") is not None:
+            return (
+                f"El pienso {pienso} es de ENGORDE y la granja {granja} es de MADRES.",
+                "Ese pienso no corresponde a una granja de madres.",
+            )
+        if (pienso, silo) not in allowed_pairs:
+            return (
+                f"El pienso {pienso} no esta permitido en el silo {silo} para la granja {granja}.",
+                f"El pienso {pienso} no corresponde al silo {silo}.",
+            )
+    return None
+
+
+def _compute_engorde_current_stage(stage_rows):
+    """Etapa actual: la mas alta con Real > 0; si todas son 0, etapa 1."""
+    stages_sorted = sorted(stage_rows.keys())
+    for etapa in reversed(stages_sorted):
+        if float(stage_rows[etapa].get("Real", 0)) > 0:
+            return etapa, stages_sorted
+    return (1 if 1 in stage_rows else stages_sorted[0]), stages_sorted
+
+
+def _validate_engorde_program(granja, flat_lines, rows, piensos_by_code):
+    """Valida la Regla 6 para circuito ENGORDE."""
+    stage_rows = {}
+    pienso_to_stage = {}
+
+    for row in rows:
+        if row.get("Etapa") is None:
+            continue
+        etapa = int(row["Etapa"])
+        stage_rows[etapa] = row
+        pienso_code = str(row.get("Pienso") or "").strip()
+        if pienso_code:
+            pienso_to_stage[pienso_code] = etapa
+
+    if not stage_rows:
+        return None, (
+            f"La granja {granja} no tiene etapas configuradas en su programa.",
+            "La granja no tiene programa de engorde disponible.",
+        )
+
+    current_stage, stages_sorted = _compute_engorde_current_stage(stage_rows)
+    last_stage = stages_sorted[-1]
+
+    kilos_by_stage = {}
+    for line in flat_lines:
+        pienso = line["pienso"]
+        pienso_info = piensos_by_code[pienso]
+
+        if pienso_info.get("Etapa") is None:
+            return None, (
+                f"El pienso {pienso} es de MADRES y la granja {granja} es de ENGORDE.",
+                "Ese pienso no corresponde a una granja de engorde.",
+            )
+
+        if pienso not in pienso_to_stage:
+            return None, (
+                "Este pienso no esta disponible en la granja-etapa actual.",
+                "Este pienso no esta disponible en la etapa actual.",
+            )
+
+        line_stage = pienso_to_stage[pienso]
+        if line_stage < current_stage:
+            return None, (
+                "Este pienso no esta disponible en la granja-etapa actual.",
+                f"La granja ya va por la etapa {current_stage}.",
+            )
+
+        if pienso_info.get("Medicado") is True and (
+            current_stage == last_stage or line_stage == last_stage
+        ):
+            return None, (
+                f"En la ultima etapa de ENGORDE (etapa {last_stage}) no se permite pienso medicado ({pienso}).",
+                "En la ultima etapa no se permite pienso medicado.",
+            )
+
+        kilos_by_stage[line_stage] = kilos_by_stage.get(line_stage, 0.0) + line["kilos"]
+
+    max_requested_stage = max(kilos_by_stage.keys())
+
+    for etapa in range(current_stage, max_requested_stage + 1):
+        if etapa not in stage_rows:
+            return None, (
+                f"No existe la etapa {etapa} en el programa de la granja {granja}.",
+                "Etapa no disponible en el programa.",
+            )
+
+        row = stage_rows[etapa]
+        prevista = float(row.get("Prevista", 0))
+        real = float(row.get("Real", 0))
+        desvio_inf = float(row.get("DesvioInf", 0))
+        desvio = float(row.get("Desvio", 0))
+
+        minimo = round(prevista * (100.0 - desvio_inf) / 100.0, 6)
+        maximo = round(prevista * (100.0 + desvio) / 100.0, 6)
+
+        pedidas_etapa = kilos_by_stage.get(etapa, 0.0)
+        consumo_proyectado = real + pedidas_etapa
+
+        if pedidas_etapa > 0 and consumo_proyectado > maximo:
+            disponible = max(0.0, maximo - real)
+            return None, (
+                f"El pienso de la etapa {etapa} supera el maximo permitido ({_format_kg(maximo)} kg). Solo quedan {_format_kg(disponible)} kg disponibles.",
+                f"La etapa {etapa} supera su maximo. Solo quedan {_format_kg(disponible)} kilos.",
+            )
+
+        if etapa < max_requested_stage and consumo_proyectado < minimo:
+            faltan = minimo - consumo_proyectado
+            return None, (
+                f"Faltan {_format_kg(faltan)} kg en la etapa {etapa} para alcanzar el minimo ({_format_kg(minimo)} kg) antes de pasar a la etapa {etapa + 1}.",
+                f"Faltan {_format_kg(faltan)} kilos en la etapa {etapa} para pasar de etapa.",
+            )
+
+    current_row = stage_rows[current_stage]
+    farm_info = {
+        "program_type": "ENGORDE",
+        "current_stage": current_stage,
+        "last_stage": last_stage,
+        "main_pienso": current_row.get("Pienso"),
+        "pending_kg": float(current_row.get("Prevista", 0))
+        - float(current_row.get("Real", 0)),
+    }
+    return farm_info, None
+
+
+def validate_pedido_business_rules(pedido, brain_api):
+    """Ejecuta las validaciones de negocio del Bloque 3 sobre un pedido."""
+    normalized_pedido, flat_lines, err = _parse_and_normalize_lines(pedido)
+    if err is not None:
+        return err
+
+    granja = normalized_pedido["Granja"]
+
+    total_kilos, err_total = _validate_total_kilos(flat_lines)
+    if err_total is not None:
+        return _fail(err_total[0], err_total[1], normalized_pedido=normalized_pedido)
+
+    try:
+        err_silos = _validate_silos(granja, flat_lines, brain_api)
+    except Exception:
+        return _fail(
+            f"No se pudieron consultar los silos de la granja {granja}.",
+            "No pude consultar los silos de esa granja.",
+            normalized_pedido=normalized_pedido,
+        )
+    if err_silos is not None:
+        return _fail(err_silos[0], err_silos[1], normalized_pedido=normalized_pedido)
+
+    try:
+        program_resp = brain_api["get_farm_program"](granja)
+        piensos_resp = brain_api["get_piensos"]()
+    except Exception:
+        return _fail(
+            f"No se pudo consultar el programa o catalogo de piensos para la granja {granja}.",
+            "No pude consultar el programa de la granja.",
+            normalized_pedido=normalized_pedido,
+        )
+
+    program = program_resp.get("program") or {}
+    program_type = str(program.get("program_type") or "").strip().upper()
+    rows = program.get("rows") or []
+
+    piensos_list = piensos_resp.get("piensos") or []
+    piensos_by_code = {
+        str(p.get("Pienso") or "").strip(): p
+        for p in piensos_list
+        if p.get("Pienso") is not None
+    }
+
+    for line in flat_lines:
+        if line["pienso"] not in piensos_by_code:
+            return _fail(
+                f"El pienso {line['pienso']} no existe en el catalogo.",
+                f"El pienso {line['pienso']} no existe.",
+                normalized_pedido=normalized_pedido,
+            )
+
+    if program_type == "MADRES":
+        err_madres = _validate_madres_program(granja, flat_lines, rows, piensos_by_code)
+        if err_madres is not None:
+            return _fail(
+                err_madres[0], err_madres[1], normalized_pedido=normalized_pedido
+            )
+        farm_info = {"program_type": "MADRES"}
+    elif program_type == "ENGORDE":
+        farm_info, err_engorde = _validate_engorde_program(
+            granja, flat_lines, rows, piensos_by_code
+        )
+        if err_engorde is not None:
+            return _fail(
+                err_engorde[0], err_engorde[1], normalized_pedido=normalized_pedido
+            )
+    else:
+        return _fail(
+            f"Tipo de programa desconocido para la granja {granja}: {program_type or 'vacio'}.",
+            "No se pudo determinar el tipo de programa de la granja.",
+            normalized_pedido=normalized_pedido,
+        )
+
+    return {
+        "valid": True,
+        "error_text": "",
+        "error_voice": "",
+        "normalized_pedido": normalized_pedido,
+        "flat_lines": flat_lines,
+        "total_kilos": total_kilos,
+        "farm_info": farm_info,
+    }
 
 
 class PedidoPiensoAgent:
@@ -476,9 +881,10 @@ class PedidoPiensoAgent:
         # 5. Validar piensos con brain_api["get_piensos"](...)
         # 6. Validar una sola granja y maximo 27000 kg por pedido
         # Debe devolver una lista de errores ([] si todo es valido).
-        raise NotImplementedError(
-            "Implementa validatePedido para validar los datos del pedido."
-        )
+        result = validate_pedido_business_rules(pedido, self.brain_api)
+        if result["valid"]:
+            return []
+        return [result["error_text"]]
 
     # ------------------------------------------------------------------
     # Control de flujo conversacional (Persona 4)
