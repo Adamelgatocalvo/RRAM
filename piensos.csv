@@ -1,0 +1,15 @@
+﻿Descripcion;Etapa;Medicado;Pienso;Principal
+Starter medicado;1;True;CL-01;False
+Crecimiento medicado;1;True;CL-02;True
+Engorde medicado;1;True;CL-03;False
+Prestarter engorde;2;False;CC-21;True
+Starter engorde;2;False;CC-22;False
+Starter medicado;2;True;CL-01;False
+Crecimiento engorde;3;False;CC-31;True
+Crecimiento avanzado;3;False;CC-32;False
+Acabado engorde;4;False;CC-41;True
+Acabado final engorde;4;False;CC-42;False
+Engorde medicado;4;True;CL-03;False
+Reposicion madres;;False;CM-20;True
+Gestacion madres;;False;CM-30;True
+Lactacion madres;;False;CM-40;True
