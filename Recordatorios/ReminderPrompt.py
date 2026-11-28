@@ -58,7 +58,10 @@ Modelo mental recomendado:
 - `REM_EXIT`: salir del agente
 
 Mensajes:
-- Message_text y Message_voice deben ser cortos: la pantalla del reloj es pequena.
+- Message_text se lee en la pantalla del reloj: caben unas 16 letras por linea.
+  Escribe como maximo 3 lineas cortas. Nada de emojis.
+  Usa tildes y signos de pregunta (¿?), el reloj los muestra bien.
+- Message_voice se escucha: puede ser una frase natural, pero tambien breve.
 
 Si el usuario solo saluda:
 - responde breve

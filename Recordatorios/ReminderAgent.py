@@ -53,8 +53,8 @@ class ReminderAgent:
                 "Validado": "No",
                 "Reminder": self.build_default_reminder(),
             },
-            "Message_text": "Hola. Dime que recordatorio quieres crear o consultar.",
-            "Message_voice": "Hola. Dime que recordatorio quieres crear o consultar.",
+            "Message_text": "Hola. ¿Qué recordatorio quieres?",
+            "Message_voice": "Hola. ¿Qué recordatorio quieres?",
         }
 
     def load_previous_state(self):
@@ -96,12 +96,25 @@ class ReminderAgent:
                 return False
         return True
 
+    def tone_label(self, tone):
+        # "tono2" -> "Tono 2" (queda mes clar a la pantalla).
+        return "Tono " + str(tone or "tono1").replace("tono", "")
+
     def build_summary(self, reminder):
-        texto = reminder["Texto"] or "(sin texto)"
-        return (
-            f"{reminder['Fecha']} {reminder['Hora']}, {reminder['Tono']}. "
-            f"Texto: {texto}. ¿Confirmas?"
-        )
+        # Pantalla del rellotge: ~16 lletres per linia. Una dada per linia.
+        lines = [
+            "¿Lo creo?",
+            f"Día {reminder['Fecha']}",
+            f"Hora {reminder['Hora']}",
+        ]
+        if reminder["Texto"]:
+            lines.append(reminder["Texto"])
+        lines.append(self.tone_label(reminder["Tono"]))
+        voice = f"Recordatorio el {reminder['Fecha']} a las {reminder['Hora']}"
+        if reminder["Texto"]:
+            voice += f": {reminder['Texto']}"
+        voice += ". ¿Lo creo?"
+        return "\n".join(lines), voice
 
     # ------------------------------------------------------------------
     # validateResponse: control de la resposta de l'LLM
@@ -145,7 +158,7 @@ class ReminderAgent:
 
         # Missatges per defecte si l'LLM no n'ha posat.
         if not str(response.get("Message_text") or "").strip():
-            response["Message_text"] = "Indicame fecha y hora del recordatorio."
+            response["Message_text"] = "¿Qué día y a qué hora?"
         if not str(response.get("Message_voice") or "").strip():
             response["Message_voice"] = response["Message_text"]
 
@@ -175,7 +188,8 @@ class ReminderAgent:
 
         # Dades bones pero falta confirmar (o han canviat): mostrem el resum.
         model_parms["Estado"] = "REM_CONFIRM"
-        self.set_message(self.build_summary(reminder))
+        text, voice = self.build_summary(reminder)
+        self.set_message(text, voice)
 
     # ------------------------------------------------------------------
     # validateReminder: comprova fecha, hora, futur i tono
@@ -187,7 +201,7 @@ class ReminderAgent:
         hora = reminder.get("Hora", "").strip()
 
         if not fecha and not hora:
-            return False, "Dime fecha y hora del recordatorio."
+            return False, "¿Qué día y a qué hora?"
         if not fecha:
             return False, "Falta la fecha (DD-MM-AAAA)."
         if not hora:
@@ -204,10 +218,10 @@ class ReminderAgent:
         try:
             moment = datetime.strptime(f"{fecha} {hora}", self.INPUT_FORMAT)
         except ValueError:
-            return False, "Fecha u hora no valida. Usa DD-MM-AAAA y HH:MM."
+            return False, "No entiendo la fecha. Repítela, por favor."
 
         if moment <= datetime.now():
-            return False, "Esa fecha ya ha pasado. Dime una futura."
+            return False, "Esa fecha ya ha pasado. Dime otra."
 
         # Guardem els valors normalitzats.
         reminder["Fecha"] = moment.strftime("%d-%m-%Y")
@@ -233,7 +247,7 @@ class ReminderAgent:
         if estado == "REM_CREATE":
             if model_parms.get("Validado") != "Si" or not self.scheduled_at:
                 model_parms["Estado"] = "REM_CAPTURE"
-                self.set_message("Faltan datos. Dime fecha y hora.")
+                self.set_message("Faltan datos. ¿Qué día y hora?")
                 return
             self.createReminder(model_parms["Reminder"])
             return
@@ -266,17 +280,23 @@ class ReminderAgent:
             self.set_message("No tienes recordatorios activos.")
             return
 
-        lines = []
+        lines = [f"Tienes {len(reminders)}:"]
         for item in reminders:
             when = str(item.get("scheduled_at") or "")[:16].replace("T", " ")
             try:
                 # Brain ho torna com 2027-08-20 10:00; ho mostrem com 20-08-2027 10:00.
-                when = datetime.strptime(when, self.BRAIN_FORMAT).strftime("%d-%m-%Y %H:%M")
+                # Format curt "20-08 10:00" perque capiga en una linia.
+                when = datetime.strptime(when, self.BRAIN_FORMAT).strftime("%d-%m %H:%M")
             except ValueError:
                 pass
-            text = item.get("text") or "(sin texto)"
-            lines.append(f"#{item.get('reminder_id')} {when} {text}")
-        self.set_message("\n".join(lines), f"Tienes {len(reminders)} recordatorios.")
+            # Linia 1: numero i hora. Linia 2: el text (si n'hi ha).
+            lines.append(f"#{item.get('reminder_id')} {when}")
+            if item.get("text"):
+                lines.append(str(item.get("text")))
+        voice = f"Tienes {len(reminders)} recordatorios."
+        if len(reminders) == 1:
+            voice = "Tienes un recordatorio."
+        self.set_message("\n".join(lines), voice)
 
     def createReminder(self, reminder):
         model_parms = self.chatGPTResponse["ModelParms"]
@@ -294,9 +314,12 @@ class ReminderAgent:
             self.set_message("No se ha podido crear. ¿Lo intento otra vez?")
             return
 
+        lines = ["¡Hecho!", f"{reminder['Fecha']}", f"a las {reminder['Hora']}"]
+        if reminder["Texto"]:
+            lines.append(reminder["Texto"])
         self.set_message(
-            f"Creado: {reminder['Fecha']} {reminder['Hora']}.",
-            "Recordatorio creado.",
+            "\n".join(lines),
+            f"Recordatorio creado para el {reminder['Fecha']} a las {reminder['Hora']}.",
         )
         if self.should_end_conversation_after_create(result):
             self.end_conversation()
@@ -308,7 +331,7 @@ class ReminderAgent:
 
         reminder_id = model_parms["Reminder"].get("ReminderId", "").strip()
         if not reminder_id:
-            self.set_message("Dime el numero del recordatorio a cancelar.")
+            self.set_message("¿Qué número quieres cancelar?")
             return
 
         try:
@@ -328,7 +351,7 @@ class ReminderAgent:
         return True
 
     def set_message(self, text, voice_text=None):
-        message_text = (text or "").strip() or "Indicame que necesitas."
+        message_text = (text or "").strip() or "¿Qué necesitas?"
         message_voice = (voice_text or message_text).strip() or message_text
         self.chatGPTResponse["Message_text"] = message_text
         self.chatGPTResponse["Message_voice"] = message_voice
