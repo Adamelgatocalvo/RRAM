@@ -498,6 +498,8 @@ class PedidoPiensoAgent:
         self.chatGPTResponse = copy.deepcopy(self.prevState)
         self.delete_conversation_requested = False
         self._multiple_farms_error = ""
+        # Texto de voz del ultimo error de validatePedido (la lista solo lleva el de pantalla).
+        self._last_validation_voice = ""
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -968,8 +970,14 @@ class PedidoPiensoAgent:
         # Debe devolver una lista de errores ([] si todo es valido).
         result = validate_pedido_business_rules(pedido, self.brain_api)
         if result["valid"]:
+            self._last_validation_voice = ""
             return []
+        self._last_validation_voice = result.get("error_voice") or ""
         return [result["error_text"]]
+
+    def _set_validation_error(self, validation_errors):
+        """Muestra el primer error de validatePedido con su texto de voz propio."""
+        self.set_message(validation_errors[0], self._last_validation_voice or None)
 
     # ------------------------------------------------------------------
     # Control de flujo conversacional (Persona 4)
@@ -1039,7 +1047,7 @@ class PedidoPiensoAgent:
                 if validation_errors:
                     model_parms["Estado"] = "PP_CAPTURE"
                     model_parms["Validado"] = "No"
-                    self.set_message(validation_errors[0])
+                    self._set_validation_error(validation_errors)
                     return
 
                 pedido["FechaPedido"] = self._compute_delivery_date(pedido.get("FechaPedido"))
@@ -1086,7 +1094,7 @@ class PedidoPiensoAgent:
         if validation_errors:
             model_parms["Estado"] = "PP_CAPTURE"
             model_parms["Validado"] = "No"
-            self.set_message(validation_errors[0])
+            self._set_validation_error(validation_errors)
             return
 
         if not pedido.get("LoteGranja"):
