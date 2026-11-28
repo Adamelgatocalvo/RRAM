@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 
@@ -19,6 +20,16 @@ class ReminderAgent:
     # Format que demanem a l'LLM (Fecha + Hora) i format que enviem a Brain.
     INPUT_FORMAT = "%d-%m-%Y %H:%M"   # Fecha "20-08-2027", Hora "10:00" (com es diu a Espanya)
     BRAIN_FORMAT = "%Y-%m-%d %H:%M"   # scheduled_at "2027-08-20 10:00"
+    # Per si l'LLM no respecta el format: tambe acceptem aquests.
+    EXTRA_INPUT_FORMATS = ("%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M", "%d-%m-%y %H:%M")
+
+    # Respostes de l'usuari que no depenen de l'LLM (sortir i confirmar).
+    EXIT_WORDS = {"salir", "sal", "exit", "adios", "adiós", "terminar", "cerrar", "volver"}
+    EXIT_PREFIXES = ("salir", "quiero salir", "sal de", "olvidalo", "olvídalo", "dejalo", "déjalo")
+    CONFIRM_WORDS = {
+        "si", "sí", "vale", "ok", "confirmo", "confirma", "confirmado", "adelante",
+        "correcto", "de acuerdo", "perfecto", "claro", "hazlo", "crealo", "créalo",
+    }
 
     def __init__(self, payload, brain_api, logger=None):
         self.payload = payload or {}
@@ -96,6 +107,20 @@ class ReminderAgent:
                 return False
         return True
 
+    def user_text_norm(self):
+        text = re.sub(r"[^\w\sáéíóúüñ]", " ", self.userMessageText.lower())
+        return re.sub(r"\s+", " ", text).strip()
+
+    def user_wants_exit(self):
+        norm = self.user_text_norm()
+        return norm in self.EXIT_WORDS or norm.startswith(self.EXIT_PREFIXES)
+
+    def user_confirms(self):
+        norm = self.user_text_norm()
+        if not norm or "no" in norm.split():
+            return False
+        return norm in self.CONFIRM_WORDS or norm.startswith(("si ", "sí ", "vale ", "confirmo"))
+
     def tone_label(self, tone):
         # "tono2" -> "Tono 2" (queda mes clar a la pantalla).
         return "Tono " + str(tone or "tono1").replace("tono", "")
@@ -162,6 +187,17 @@ class ReminderAgent:
         if not str(response.get("Message_voice") or "").strip():
             response["Message_voice"] = response["Message_text"]
 
+        # Xarxa de seguretat: si l'usuari diu "salir" o confirma el resum
+        # pero l'LLM no canvia l'estat, ho decidim nosaltres.
+        if self.user_wants_exit():
+            estado = "REM_EXIT"
+        elif (
+            estado in ("REM_CONFIRM", "REM_CAPTURE")
+            and self.get_prev_estado() == "REM_CONFIRM"
+            and self.user_confirms()
+        ):
+            estado = "REM_CREATE"
+
         # 5. Decidim l'estat seguent.
         if estado in ("REM_EXIT", "REM_INFO_LIST", "REM_CANCEL", "REM_WAITING_REQUEST"):
             model_parms["Estado"] = estado
@@ -215,9 +251,14 @@ class ReminderAgent:
             hora = hora[:5]
 
         # strptime comprova que la data existeixi de veritat (31-02-2027 falla).
-        try:
-            moment = datetime.strptime(f"{fecha} {hora}", self.INPUT_FORMAT)
-        except ValueError:
+        moment = None
+        for fmt in (self.INPUT_FORMAT,) + self.EXTRA_INPUT_FORMATS:
+            try:
+                moment = datetime.strptime(f"{fecha} {hora}", fmt)
+                break
+            except ValueError:
+                continue
+        if moment is None:
             return False, "No entiendo la fecha. Repítela, por favor."
 
         if moment <= datetime.now():

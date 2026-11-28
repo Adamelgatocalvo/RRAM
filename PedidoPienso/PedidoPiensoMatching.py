@@ -195,7 +195,9 @@ def match_farm(raw_granja, brain_api):
     close_candidates = [
         farm for score, farm in scored[:4] if score >= 60.0 and (best_score - score) < 8.0
     ]
-    if len(close_candidates) > 1 and best_score < 92.0:
+    # Si hay empate (p. ej. "Can" -> Can Rovira y Can Ferrer) preguntamos aunque la
+    # puntuacion sea alta: la regla 7 obliga a pedir aclaracion con varios candidatos.
+    if len(close_candidates) > 1 and (best_score < 92.0 or best_score - second_score < 3.0):
         opciones = ", ".join(
             f"{f.get('Granja')} ({f.get('Nombre')})" for f in close_candidates
         )
@@ -296,6 +298,14 @@ def match_pienso(raw_pienso, piensos_catalog):
         scored.append((score, item))
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
+    # El catalogo repite codigos (CL-01 y CL-03 aparecen en dos etapas): un codigo, un candidato.
+    unique_scored, seen_codes = [], set()
+    for score, item in scored:
+        code = str(item.get("Pienso") or "").strip()
+        if code not in seen_codes:
+            seen_codes.add(code)
+            unique_scored.append((score, item))
+    scored = unique_scored
     best_score, best_item = scored[0]
     second_score = scored[1][0] if len(scored) > 1 else 0.0
 
@@ -308,7 +318,7 @@ def match_pienso(raw_pienso, piensos_catalog):
     close_candidates = [
         item for score, item in scored[:4] if score >= 58.0 and (best_score - score) < 7.0
     ]
-    if len(close_candidates) > 1 and best_score < 92.0:
+    if len(close_candidates) > 1 and (best_score < 92.0 or best_score - second_score < 3.0):
         opciones = ", ".join(
             f"{p.get('Pienso')} ({p.get('Descripcion')})" for p in close_candidates
         )

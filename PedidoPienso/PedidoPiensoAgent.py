@@ -26,18 +26,33 @@ def _fail(error_text, error_voice=None, normalized_pedido=None, farm_info=None):
     }
 
 
+def _parse_kilos_number(raw):
+    """Convierte texto de kilos a float: '10000', '10.000', '10,000', '10 000 kg', '7,5'.
+
+    En espanol el punto separa miles ("10.000"), asi que no lo leemos como decimal.
+    Devuelve None si no es un numero.
+    """
+    text = str(raw).strip().lower()
+    text = re.sub(r"\s*(kg|kgs|kilos?|kilogramos?)\.?$", "", text).strip()
+    compact = text.replace(" ", "")
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", compact):
+        return float(re.sub(r"[.,]", "", compact))
+    try:
+        return float(compact.replace(",", "."))
+    except ValueError:
+        return None
+
+
 def _parse_positive_kilos(raw_kilos):
     if isinstance(raw_kilos, bool) or raw_kilos is None:
         return None
     if isinstance(raw_kilos, (int, float)):
         value = float(raw_kilos)
     elif isinstance(raw_kilos, str):
-        cleaned = raw_kilos.strip().replace(",", ".")
-        if not cleaned:
+        if not raw_kilos.strip():
             return None
-        try:
-            value = float(cleaned)
-        except ValueError:
+        value = _parse_kilos_number(raw_kilos)
+        if value is None:
             return None
     else:
         return None
@@ -488,6 +503,21 @@ class PedidoPiensoAgent:
         "quiero salir",
     }
 
+    # Frases que empiezan asi tambien son salida aunque el LLM no ponga PP_EXIT.
+    _EXIT_PREFIXES = (
+        "salir",
+        "quiero salir",
+        "sal del",
+        "cancela el pedido",
+        "cancelar el pedido",
+        "cancela todo",
+        "cancelar todo",
+        "olvidalo",
+        "olvídalo",
+        "dejalo",
+        "déjalo",
+    )
+
     def __init__(self, payload, brain_api, logger=None):
         self.payload = payload or {}
         self.brain_api = brain_api
@@ -559,7 +589,7 @@ class PedidoPiensoAgent:
 
     def _is_explicit_exit_text(self):
         norm = self._normalize_text_token(self.userMessageText)
-        return norm in self._EXIT_EXACT
+        return norm in self._EXIT_EXACT or norm.startswith(self._EXIT_PREFIXES)
 
     def _is_explicit_confirm_text(self):
         norm = self._normalize_text_token(self.userMessageText)
@@ -584,6 +614,9 @@ class PedidoPiensoAgent:
             return ""
         if isinstance(raw_kilos, (int, float)) and not isinstance(raw_kilos, bool):
             return int(raw_kilos) if float(raw_kilos).is_integer() else float(raw_kilos)
+        parsed = _parse_kilos_number(raw_kilos)
+        if parsed is not None:
+            return int(parsed) if parsed.is_integer() else parsed
         text = str(raw_kilos).strip().replace(",", ".")
         match = re.search(r"-?\d+(?:\.\d+)?", text)
         if not match:
@@ -1025,6 +1058,23 @@ class PedidoPiensoAgent:
 
         # 3. Confirmacion explicita previa (Regla 9):
         # Si estabamos en PP_CONFIRM con Validado=Si y el pedido NO ha cambiado...
+        if (
+            prev_estado == "PP_CONFIRM"
+            and prev_validado
+            and prev_pedido is not None
+            and self._canonical_pedido_snapshot(pedido)
+            != self._canonical_pedido_snapshot(prev_pedido)
+        ):
+            # El LLM a veces devuelve nombres ("Almendros", "silo 1") en lugar de los
+            # codigos ya resueltos. Resolvemos antes de comparar para no repetir el
+            # resumen una y otra vez cuando el usuario solo ha dicho "si".
+            resolved_cmp, cmp_errors = self._run_resolve_pedido(pedido)
+            if not cmp_errors and self._canonical_pedido_snapshot(
+                resolved_cmp
+            ) == self._canonical_pedido_snapshot(prev_pedido):
+                pedido = resolved_cmp
+                model_parms["Pedido"] = [pedido]
+
         same_as_prev_validated = (
             prev_estado == "PP_CONFIRM"
             and prev_validado
