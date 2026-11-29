@@ -16,10 +16,10 @@ Arduino_GFX *gfx = new Arduino_CO5300(
 );
 Arduino_CO5300 *amoled = static_cast<Arduino_CO5300 *>(gfx);
 
-const char *const DEVICE_ID = "ratonX";
+const char *const DEVICE_ID = "raton1";
 
-const char *const DEFAULT_WIFI_SSID = "HackEPSX";
-const char *const DEFAULT_WIFI_PASS = "reto.vallcompanysX";
+const char *const DEFAULT_WIFI_SSID = "HackEPS1";
+const char *const DEFAULT_WIFI_PASS = "reto.vallcompanys1";
 const char *const SERVER_URL = "https://informaticaia.vallcompanys.es/ask";
 
 const char *const FIRMWARE_TAG = "AudioSD32";
@@ -69,7 +69,7 @@ const int CHAT_TEXT_SIZE = 3;
 const int CHAT_LINE_HEIGHT = 30;
 const int CHAT_BUBBLE_MAX_CHARS = 16;
 const int CHAT_SPLIT_MAX_LINES = 28;
-const int CHAT_AREA_TOP = 48;
+const int CHAT_AREA_TOP = 28;
 const int CHAT_AREA_BOTTOM_MARGIN = 58;
 const int CHAT_SCROLL_STEP_PX = CHAT_LINE_HEIGHT;
 const int CHAT_BUBBLE_SIDE_MARGIN = 18;
