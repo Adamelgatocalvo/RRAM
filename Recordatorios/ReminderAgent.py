@@ -1,8 +1,4 @@
-import re
-import unicodedata
 from datetime import datetime
-
-from Recordatorios.ReminderDates import first_future, parse_natural_datetime
 
 
 class ReminderAgent:
@@ -19,73 +15,10 @@ class ReminderAgent:
         "REM_EXIT",
     }
     VALID_TONES = {"tono1", "tono2", "tono3"}
-    _TONE_WORDS = {"uno": "1", "un": "1", "dos": "2", "tres": "3"}
-
-    # Frases completas (sin tildes ni signos) que cierran el agente aunque el LLM
-    # no devuelva REM_EXIT. Solo frase exacta, para no confundir "cancela el 5".
-    _EXIT_EXACT = {
-        "salir",
-        "sal",
-        "salte",
-        "exit",
-        "adios",
-        "terminar",
-        "termina",
-        "acabar",
-        "cerrar",
-        "volver",
-        "cancelar",
-        "cancela",
-        "cancelar todo",
-        "dejalo",
-        "olvidalo",
-        "quiero salir",
-        "salir del agente",
-        "salir de recordatorios",
-        "no quiero nada",
-    }
-    # Respuestas que confirman el resumen aunque el LLM no devuelva REM_CREATE.
-    _CONFIRM_WORDS = {
-        "si",
-        "vale",
-        "ok",
-        "okay",
-        "confirmo",
-        "confirmar",
-        "confirmado",
-        "de acuerdo",
-        "adelante",
-        "perfecto",
-        "correcto",
-        "claro",
-        "hazlo",
-        "crealo",
-        "si crealo",
-        "si confirmo",
-        "si vale",
-        "vale si",
-        "confirma",
-    }
-    # Frases que empiezan asi tambien son salida ("quiero salir ya", "olvidalo, nada").
-    # No se usa "salir" a secas: "salir a correr a las 7" es el texto de un recordatorio.
-    _EXIT_PREFIXES = (
-        "quiero salir",
-        "salir del agente",
-        "salir de recordatorios",
-        "sal de",
-        "sal del",
-        "olvidalo",
-        "no quiero nada",
-    )
-    # "si, crealo por favor" confirma; "si, pero a las 10" no (cambia un dato).
-    _CONFIRM_STARTS = {"si", "vale", "ok", "confirmo", "perfecto", "correcto", "adelante"}
-    _NOT_CONFIRM_WORDS = {"no", "pero", "cambia", "cambiar", "mejor", "espera", "otra", "otro"}
 
     # Format que demanem a l'LLM (Fecha + Hora) i format que enviem a Brain.
     INPUT_FORMAT = "%d-%m-%Y %H:%M"   # Fecha "20-08-2027", Hora "10:00" (com es diu a Espanya)
     BRAIN_FORMAT = "%Y-%m-%d %H:%M"   # scheduled_at "2027-08-20 10:00"
-    # Per si l'LLM no respecta el format: tambe acceptem aquests.
-    EXTRA_INPUT_FORMATS = ("%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M", "%d-%m-%y %H:%M")
 
     def __init__(self, payload, brain_api, logger=None):
         self.payload = payload or {}
@@ -163,87 +96,6 @@ class ReminderAgent:
                 return False
         return True
 
-    @staticmethod
-    def normalize_user_text(text):
-        """Minusculas, sin tildes ni signos: "¡Sí, vale!" -> "si vale"."""
-        plain = unicodedata.normalize("NFKD", str(text or ""))
-        plain = "".join(ch for ch in plain if not unicodedata.combining(ch)).lower()
-        plain = re.sub(r"[^\w\s]", " ", plain)
-        return re.sub(r"\s+", " ", plain).strip()
-
-    def current_time(self):
-        # Mateixa hora que app.py posa al prompt (hora local de l'ordinador).
-        return datetime.now()
-
-    def apply_natural_datetime(self, reminder):
-        """Calcula Fecha/Hora a partir del texto ("en 10 minutos", "manana a las 9").
-
-        Lo que se entiende del texto del usuario manda sobre lo que haya calculado
-        el LLM. Devuelve True si ha cambiado algo.
-        """
-        now = self.current_time()
-        parsed = parse_natural_datetime(self.userMessageText, now)
-        if not parsed:
-            return False
-
-        if parsed.get("moment"):
-            moment = parsed["moment"]
-            reminder["Fecha"] = moment.strftime("%d-%m-%Y")
-            reminder["Hora"] = moment.strftime("%H:%M")
-            return True
-
-        target_date = parsed["date"]
-        time_value = parsed["time"]
-        prev_fecha = str(self.get_prev_reminder().get("Fecha") or "").strip()
-
-        if target_date is not None:
-            reminder["Fecha"] = target_date.strftime("%d-%m-%Y")
-        elif not reminder["Fecha"] and prev_fecha:
-            # El LLM ha perdido la fecha del turno anterior.
-            reminder["Fecha"] = prev_fecha
-
-        if time_value is None:
-            return True
-
-        if target_date is None and not prev_fecha:
-            # Hora sin dia: hoy si aun no ha pasado, si no manana.
-            moment = first_future(now, now.date(), time_value, parsed["ambiguous"], True)
-        elif target_date == now.date():
-            # "hoy a las 5" a las 14:00 -> 17:00.
-            moment = first_future(now, target_date, time_value, parsed["ambiguous"], False)
-        else:
-            moment = None
-
-        if moment is not None:
-            reminder["Fecha"] = moment.strftime("%d-%m-%Y")
-            reminder["Hora"] = moment.strftime("%H:%M")
-        else:
-            reminder["Hora"] = f"{time_value[0]:02d}:{time_value[1]:02d}"
-        return True
-
-    def is_exit_text(self):
-        norm = self.normalize_user_text(self.userMessageText)
-        if norm in self._EXIT_EXACT:
-            return True
-        return any(norm.startswith(prefix + " ") for prefix in self._EXIT_PREFIXES)
-
-    def is_confirm_text(self):
-        norm = self.normalize_user_text(self.userMessageText)
-        if norm in self._CONFIRM_WORDS:
-            return True
-        words = norm.split()
-        if not words or words[0] not in self._CONFIRM_STARTS:
-            return False
-        # Si trae numeros o "pero/cambia/no", el usuario quiere cambiar algo.
-        return not any(w in self._NOT_CONFIRM_WORDS or w.isdigit() for w in words)
-
-    def normalize_tone(self, raw_tone):
-        """Acepta "tono2", "Tono 2", "tono dos" o "2". Si no es valido, tono1."""
-        compact = self.normalize_user_text(raw_tone).replace("tono", "").strip()
-        compact = self._TONE_WORDS.get(compact, compact).replace(" ", "")
-        tone = f"tono{compact}"
-        return tone if tone in self.VALID_TONES else "tono1"
-
     def tone_label(self, tone):
         # "tono2" -> "Tono 2" (queda mes clar a la pantalla).
         return "Tono " + str(tone or "tono1").replace("tono", "")
@@ -293,33 +145,16 @@ class ReminderAgent:
                     reminder[key] = str(value).strip()
         model_parms["Reminder"] = reminder
 
-        # 2b. Dates i hores dites per veu les calcula el codi, no nomes l'LLM.
-        self.apply_natural_datetime(reminder)
-
         # 3. Tono valid (si no, tono1).
-        reminder["Tono"] = self.normalize_tone(reminder["Tono"])
+        reminder["Tono"] = reminder["Tono"].lower()
+        if reminder["Tono"] not in self.VALID_TONES:
+            reminder["Tono"] = "tono1"
 
         # 4. Estat valid. No ens fiem de Validado de l'LLM.
         estado = str(model_parms.get("Estado") or "").strip()
         if estado not in self.VALID_STATES:
             estado = "REM_CAPTURE"
         model_parms["Validado"] = "No"
-
-        # 4b. Sortir o confirmar no depenen nomes de l'LLM.
-        if self.is_exit_text():
-            estado = "REM_EXIT"
-        elif (
-            self.get_prev_estado() == "REM_CONFIRM"
-            and self.is_confirm_text()
-            and estado not in ("REM_EXIT", "REM_INFO_LIST", "REM_CANCEL")
-        ):
-            # Si l'LLM ha perdut les dades en dir "si", recuperem les del resum.
-            if not reminder["Fecha"] and not reminder["Hora"]:
-                for key, value in self.get_prev_reminder().items():
-                    if key in reminder and value is not None:
-                        reminder[key] = str(value).strip()
-                reminder["Tono"] = self.normalize_tone(reminder["Tono"])
-            estado = "REM_CREATE"
 
         # Missatges per defecte si l'LLM no n'ha posat.
         if not str(response.get("Message_text") or "").strip():
@@ -328,9 +163,6 @@ class ReminderAgent:
             response["Message_voice"] = response["Message_text"]
 
         # 5. Decidim l'estat seguent.
-        # Si l'LLM dubta pero el text ja porta dia i hora, es una peticio de recordatori.
-        if estado == "REM_WAITING_REQUEST" and reminder["Fecha"] and reminder["Hora"]:
-            estado = "REM_CAPTURE"
         if estado in ("REM_EXIT", "REM_INFO_LIST", "REM_CANCEL", "REM_WAITING_REQUEST"):
             model_parms["Estado"] = estado
             return
@@ -371,9 +203,9 @@ class ReminderAgent:
         if not fecha and not hora:
             return False, "¿Qué día y a qué hora?"
         if not fecha:
-            return False, "¿Qué día?"
+            return False, "Falta la fecha (DD-MM-AAAA)."
         if not hora:
-            return False, "¿A qué hora?"
+            return False, "Falta la hora (HH:MM)."
 
         # Accepta "9:05" i el converteix a "09:05".
         if len(hora) == 4 and hora[1] == ":":
@@ -383,23 +215,19 @@ class ReminderAgent:
             hora = hora[:5]
 
         # strptime comprova que la data existeixi de veritat (31-02-2027 falla).
-        moment = None
-        for fmt in (self.INPUT_FORMAT,) + self.EXTRA_INPUT_FORMATS:
-            try:
-                moment = datetime.strptime(f"{fecha} {hora}", fmt)
-                break
-            except ValueError:
-                continue
-        if moment is None:
+        try:
+            moment = datetime.strptime(f"{fecha} {hora}", self.INPUT_FORMAT)
+        except ValueError:
             return False, "No entiendo la fecha. Repítela, por favor."
 
-        if moment <= self.current_time():
+        if moment <= datetime.now():
             return False, "Esa fecha ya ha pasado. Dime otra."
 
         # Guardem els valors normalitzats.
         reminder["Fecha"] = moment.strftime("%d-%m-%Y")
         reminder["Hora"] = moment.strftime("%H:%M")
-        reminder["Tono"] = self.normalize_tone(reminder.get("Tono"))
+        if reminder.get("Tono") not in self.VALID_TONES:
+            reminder["Tono"] = "tono1"
         self.scheduled_at = moment.strftime(self.BRAIN_FORMAT)
         return True, ""
 
