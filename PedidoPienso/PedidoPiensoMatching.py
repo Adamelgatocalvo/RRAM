@@ -119,6 +119,17 @@ def _looks_like_multiple_farms_query(raw_granja):
     return farm_hints >= 2
 
 
+def _farm_options(farms):
+    """"¿Qué granja?" y una opcion por linea (pantalla de 16 letras)."""
+    lines = [f"{f.get('Granja')} {f.get('Nombre')}".strip() for f in farms]
+    return "¿Qué granja?\n" + "\n".join(lines)
+
+
+def _pienso_options(piensos):
+    lines = [f"{p.get('Pienso')} {p.get('Descripcion') or ''}".strip() for p in piensos]
+    return "¿Qué pienso?\n" + "\n".join(lines)
+
+
 def _fetch_all_farms(brain_api):
     get_farms_fn = brain_api["get_farms"]
     try:
@@ -134,11 +145,11 @@ def match_farm(raw_granja, brain_api):
     Devuelve (farm_dict | None, error_msg | None).
     """
     if _looks_like_multiple_farms_query(raw_granja):
-        return None, "Solo se puede hacer un pedido para una única granja."
+        return None, "Solo una granja\npor pedido.\n¿Cuál quieres?"
 
     farms = _fetch_all_farms(brain_api)
     if not farms:
-        return None, "No hay granjas disponibles en el sistema."
+        return None, "No hay granjas\ndisponibles."
 
     query_clean = _remove_filler_words(raw_granja, _FARM_FILLER_WORDS)
     query_compact = _alnum_compact(query_clean)
@@ -161,10 +172,7 @@ def match_farm(raw_granja, brain_api):
     if len(exact_matches) == 1:
         return exact_matches[0], None
     if len(exact_matches) > 1:
-        opciones = ", ".join(
-            f"{f.get('Granja')} ({f.get('Nombre')})" for f in exact_matches[:4]
-        )
-        return None, f"He encontrado varias granjas: {opciones}. ¿Cuál quieres?"
+        return None, _farm_options(exact_matches[:4])
 
     # 2. Matching difuso sobre codigo + nombre (+ localidad).
     scored = []
@@ -189,23 +197,19 @@ def match_farm(raw_granja, brain_api):
     if best_score < 60.0:
         return (
             None,
-            f"No encuentro la granja '{raw_granja}'. Indica el código o nombre exacto.",
+            f"No encuentro la\ngranja {raw_granja}.\n¿Código o nombre?",
         )
 
     close_candidates = [
         farm for score, farm in scored[:4] if score >= 60.0 and (best_score - score) < 8.0
     ]
-    if len(close_candidates) > 1 and best_score < 92.0:
-        opciones = ", ".join(
-            f"{f.get('Granja')} ({f.get('Nombre')})" for f in close_candidates
-        )
-        return None, f"Hay varias granjas parecidas: {opciones}. ¿Cuál eliges?"
+    # Varias granjas casi igual de parecidas (p. ej. "los" -> Los Olivos y Los Alamos):
+    # se pregunta aunque la puntuacion sea alta. Nunca se elige por el usuario.
+    if len(close_candidates) > 1:
+        return None, _farm_options(close_candidates)
 
     if best_score - second_score < 8.0 and best_score < 92.0 and len(scored) > 1:
-        opciones = ", ".join(
-            f"{f.get('Granja')} ({f.get('Nombre')})" for _, f in scored[:3]
-        )
-        return None, f"No estoy seguro de la granja: {opciones}. ¿Cuál es?"
+        return None, _farm_options([f for _, f in scored[:3]])
 
     return best_farm, None
 
@@ -217,7 +221,7 @@ def resolve_farm_lot(granja_code, raw_lote, brain_api):
     active_lots = [lot for lot in lots if lot.get("Estado") is True]
 
     if not active_lots:
-        return "", f"La granja {granja_code} no tiene ningún lote activo."
+        return "", f"La granja {granja_code}\nno tiene lote activo."
 
     if len(active_lots) == 1:
         only_code = str(active_lots[0].get("Lote") or "").strip()
@@ -228,8 +232,7 @@ def resolve_farm_lot(granja_code, raw_lote, brain_api):
             ):
                 return (
                     "",
-                    f"El lote '{raw_lote}' no está activo en la granja {granja_code}. "
-                    f"El único lote activo es {only_code}. ¿Lo usamos?",
+                    f"Lote {raw_lote} no\nestá activo. Solo\nestá el {only_code}.\n¿Lo usamos?",
                 )
         return only_code, None
 
@@ -238,8 +241,7 @@ def resolve_farm_lot(granja_code, raw_lote, brain_api):
     if not raw_lote:
         return (
             "",
-            f"La granja {granja_code} tiene varios lotes activos: {', '.join(available_codes)}. "
-            "¿Cuál quieres usar?",
+            f"Granja {granja_code}:\nvarios lotes:\n{', '.join(available_codes)}\n¿Cuál usamos?",
         )
 
     raw_clean = _remove_filler_words(raw_lote, {"lote", "el", "la", "numero", "n"})
@@ -255,15 +257,14 @@ def resolve_farm_lot(granja_code, raw_lote, brain_api):
 
     return (
         "",
-        f"El lote '{raw_lote}' no coincide con los lotes activos ({', '.join(available_codes)}). "
-        "¿Cuál quieres usar?",
+        f"Lote {raw_lote} no\nestá activo.\nLotes: {', '.join(available_codes)}\n¿Cuál usamos?",
     )
 
 
 def match_pienso(raw_pienso, piensos_catalog):
     """Resuelve un pienso contra get_piensos(). Devuelve (pienso_code | None, error | None)."""
     if not piensos_catalog:
-        return None, "No hay piensos disponibles en el catálogo."
+        return None, "No hay piensos\nen el catálogo."
 
     query_clean = _remove_filler_words(raw_pienso, _PIENSO_FILLER_WORDS)
     query_compact = _alnum_compact(query_clean)
@@ -302,23 +303,18 @@ def match_pienso(raw_pienso, piensos_catalog):
     if best_score < 58.0:
         return (
             None,
-            f"No encuentro el pienso '{raw_pienso}'. Indica el código o nombre del pienso.",
+            f"No encuentro el\npienso {raw_pienso}.\n¿Código o nombre?",
         )
 
     close_candidates = [
         item for score, item in scored[:4] if score >= 58.0 and (best_score - score) < 7.0
     ]
-    if len(close_candidates) > 1 and best_score < 92.0:
-        opciones = ", ".join(
-            f"{p.get('Pienso')} ({p.get('Descripcion')})" for p in close_candidates
-        )
-        return None, f"Hay varios piensos posibles: {opciones}. ¿Cuál quieres?"
+    # Empate o casi empate entre piensos: preguntar, no elegir.
+    if len(close_candidates) > 1:
+        return None, _pienso_options(close_candidates)
 
     if best_score - second_score < 7.0 and best_score < 92.0 and len(scored) > 1:
-        opciones = ", ".join(
-            f"{p.get('Pienso')} ({p.get('Descripcion')})" for _, p in scored[:3]
-        )
-        return None, f"Aclara el pienso: {opciones}."
+        return None, _pienso_options([p for _, p in scored[:3]])
 
     return str(best_item.get("Pienso") or "").strip(), None
 
@@ -326,7 +322,7 @@ def match_pienso(raw_pienso, piensos_catalog):
 def match_silo(raw_silo, granja_code, farm_silos):
     """Resuelve un silo contra get_farm_silos(granja). Devuelve (silo_str | None, error | None)."""
     if not farm_silos:
-        return None, f"La granja {granja_code} no tiene silos disponibles."
+        return None, f"La granja {granja_code}\nno tiene silos."
 
     available = [str(s.get("Silo")).strip() for s in farm_silos if s.get("Silo") is not None]
     query_clean = _remove_filler_words(raw_silo, _SILO_FILLER_WORDS)
@@ -347,8 +343,7 @@ def match_silo(raw_silo, granja_code, farm_silos):
 
     return (
         None,
-        f"El silo '{raw_silo}' no pertenece a la granja {granja_code}. "
-        f"Silos disponibles: {', '.join(available)}.",
+        f"El silo {raw_silo} no\nes de la granja.\nSilos: {', '.join(available)}",
     )
 
 
@@ -367,19 +362,18 @@ def resolve_pedido(pedido, brain_api):
     try:
         farm, farm_err = match_farm(raw_granja, brain_api)
     except Exception as exc:
-        return resolved, [f"Error consultando granjas en Brain: {exc}"]
+        return resolved, ["No pude consultar\nlas granjas."]
 
     if farm_err:
         return resolved, [farm_err]
 
     granja_code = str(farm.get("Granja") or "").strip()
-    farm_name = str(farm.get("Nombre") or "").strip()
     resolved["Granja"] = granja_code
 
     # Regla 3: la granja debe estar vigente.
     if farm.get("Vigente") is not True:
         return resolved, [
-            f"La granja {granja_code} ({farm_name}) no está vigente. Indica otra granja."
+            f"Granja {granja_code}\nno está vigente.\n¿Otra granja?"
         ]
 
     # Regla 4: resolver lote activo.
@@ -388,7 +382,7 @@ def resolve_pedido(pedido, brain_api):
             granja_code, str(resolved.get("LoteGranja") or "").strip(), brain_api
         )
     except Exception as exc:
-        return resolved, [f"Error consultando lotes de la granja {granja_code}: {exc}"]
+        return resolved, ["No pude consultar\nlos lotes."]
 
     if lote_code:
         resolved["LoteGranja"] = lote_code
@@ -412,14 +406,14 @@ def resolve_pedido(pedido, brain_api):
             try:
                 piensos_catalog = (brain_api["get_piensos"]() or {}).get("piensos") or []
             except Exception as exc:
-                errors.append(f"Error consultando el catálogo de piensos: {exc}")
+                errors.append("No pude consultar\nlos piensos.")
                 return resolved, errors
 
         if needs_silo:
             try:
                 farm_silos = (brain_api["get_farm_silos"](granja_code) or {}).get("silos") or []
             except Exception as exc:
-                errors.append(f"Error consultando los silos de la granja {granja_code}: {exc}")
+                errors.append("No pude consultar\nlos silos.")
                 return resolved, errors
 
         new_lineas = []
