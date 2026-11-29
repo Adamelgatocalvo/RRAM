@@ -349,8 +349,101 @@ def _validate_engorde_program(granja, flat_lines, rows, piensos_by_code):
     return farm_info, None
 
 
-def validate_pedido_business_rules(pedido, brain_api):
-    """Ejecuta las validaciones de negocio del Bloque 3 sobre un pedido."""
+def _clean_kg(value):
+    value = round(float(value), 3)
+    return int(value) if value.is_integer() else value
+
+
+def _split_sizes(total):
+    """Kilos de cada pedido: todos entre 5000 y 27000, redondeados a 1000 si se puede."""
+    count = math.ceil(total / MAX_PEDIDO_KG)
+    base = min(MAX_PEDIDO_KG, math.ceil(total / count / 1000.0) * 1000.0)
+    sizes = [base] * (count - 1) + [round(total - base * (count - 1), 3)]
+    if all(MIN_PEDIDO_KG <= size <= MAX_PEDIDO_KG for size in sizes):
+        return sizes
+    even = round(total / count, 3)
+    return [even] * (count - 1) + [round(total - even * (count - 1), 3)]
+
+
+def _fill_parts_in_order(flat_lines, sizes):
+    """Llena los pedidos uno detras de otro; una linea puede repartirse entre dos."""
+    parts = [[] for _ in sizes]
+    index, room = 0, sizes[0]
+    for line in flat_lines:
+        left = line["kilos"]
+        while left > 0.0005:
+            last = index == len(sizes) - 1
+            take = left if last else min(left, room)
+            parts[index].append({"pienso": line["pienso"], "silo": line["silo"], "kilos": round(take, 3)})
+            left = round(left - take, 3)
+            room = round(room - take, 3)
+            if room <= 0.0005 and not last:
+                index += 1
+                room = sizes[index]
+    return parts
+
+
+def _fill_parts_proportional(flat_lines, sizes):
+    """Cada pedido lleva la misma parte de cada linea (mismo reparto entre etapas)."""
+    total = sum(sizes)
+    parts = [[] for _ in sizes]
+    for line in flat_lines:
+        left = line["kilos"]
+        for index, size in enumerate(sizes):
+            if index == len(sizes) - 1:
+                take = left
+            else:
+                take = min(left, float(round(line["kilos"] * size / total)))
+            left = round(left - take, 3)
+            if take > 0:
+                parts[index].append({"pienso": line["pienso"], "silo": line["silo"], "kilos": round(take, 3)})
+    return parts
+
+
+def _part_to_pedido(base_pedido, lines):
+    """Convierte lineas planas en un pedido con Lineas / LineasPienso."""
+    lineas, by_pienso = [], {}
+    for line in lines:
+        entry = by_pienso.get(line["pienso"])
+        if entry is None:
+            entry = {"Pienso": line["pienso"], "LineasPienso": []}
+            by_pienso[line["pienso"]] = entry
+            lineas.append(entry)
+        for sub in entry["LineasPienso"]:
+            if sub["Silo"] == line["silo"]:
+                sub["Kilos"] = _clean_kg(sub["Kilos"] + line["kilos"])
+                break
+        else:
+            entry["LineasPienso"].append({"Kilos": _clean_kg(line["kilos"]), "Silo": line["silo"]})
+    part = copy.deepcopy(base_pedido)
+    part["Lineas"] = lineas
+    return part
+
+
+def _split_pedido(normalized_pedido, flat_lines, brain_api):
+    """Regla opcional 2: divide una peticion de mas de 27000 kg en varios pedidos.
+
+    Cada pedido generado se valida por separado con todas las reglas obligatorias
+    (minimo y maximo de kilos, silos, programa). Devuelve None si no se puede.
+    """
+    sizes = _split_sizes(sum(line["kilos"] for line in flat_lines))
+    for fill in (_fill_parts_in_order, _fill_parts_proportional):
+        parts = [_part_to_pedido(normalized_pedido, lines) for lines in fill(flat_lines, sizes)]
+        if all(
+            validate_pedido_business_rules(part, brain_api, allow_split=False)["valid"]
+            for part in parts
+        ):
+            return parts
+    return None
+
+
+def validate_pedido_business_rules(pedido, brain_api, allow_split=True):
+    """Ejecuta las validaciones de negocio del Bloque 3 sobre un pedido.
+
+    Si el total pasa de 27000 kg y allow_split es True, el resto de reglas se
+    comprueban sobre el total (silos y etapas reciben todos los kilos) y el
+    resultado incluye "parts": los pedidos en que se divide.
+    """
     normalized_pedido, flat_lines, err = _parse_and_normalize_lines(pedido)
     if err is not None:
         return err
@@ -358,7 +451,8 @@ def validate_pedido_business_rules(pedido, brain_api):
     granja = normalized_pedido["Granja"]
 
     total_kilos, err_total = _validate_total_kilos(flat_lines)
-    if err_total is not None:
+    split_needed = allow_split and err_total is not None and total_kilos > MAX_PEDIDO_KG
+    if err_total is not None and not split_needed:
         return _fail(err_total[0], err_total[1], normalized_pedido=normalized_pedido)
 
     try:
@@ -423,7 +517,7 @@ def validate_pedido_business_rules(pedido, brain_api):
             normalized_pedido=normalized_pedido,
         )
 
-    return {
+    result = {
         "valid": True,
         "error_text": "",
         "error_voice": "",
@@ -431,7 +525,18 @@ def validate_pedido_business_rules(pedido, brain_api):
         "flat_lines": flat_lines,
         "total_kilos": total_kilos,
         "farm_info": farm_info,
+        "parts": [],
     }
+    if split_needed:
+        parts = _split_pedido(normalized_pedido, flat_lines, brain_api)
+        if not parts:
+            return _fail(
+                f"Total {_format_kg(total_kilos)} kg.\nNo puedo dividir\nen pedidos de\n5000 a 27000 kg.",
+                "Pasa de 27000 kilos y no puedo dividirlo en pedidos válidos. Reduce la cantidad.",
+                normalized_pedido=normalized_pedido,
+            )
+        result["parts"] = parts
+    return result
 
 
 class PedidoPiensoAgent:
@@ -544,6 +649,8 @@ class PedidoPiensoAgent:
         self._multiple_farms_error = ""
         # Texto de voz del ultimo error de validatePedido (la lista solo lleva el de pantalla).
         self._last_validation_voice = ""
+        # Pedidos en que se divide una peticion de mas de 27000 kg (vacio si cabe en uno).
+        self._split_parts = []
 
     def run(self):
         raise NotImplementedError("app.py debe orquestar el flujo del agente.")
@@ -684,6 +791,23 @@ class PedidoPiensoAgent:
                     )
         base["Lineas"] = normalized_lines
         return base
+
+    def _merge_same_farm_pedidos(self, raw_pedidos):
+        merged, seen = None, set()
+        for raw in raw_pedidos:
+            pedido = self._normalize_pedido(raw)
+            snapshot = self._canonical_pedido_snapshot(pedido)
+            if snapshot in seen:
+                continue  # El mismo pedido repetido no suma kilos.
+            seen.add(snapshot)
+            if merged is None:
+                merged = pedido
+                continue
+            for key in ("Granja", "FechaPedido", "LoteGranja", "Observaciones"):
+                if not merged[key]:
+                    merged[key] = pedido[key]
+            merged["Lineas"].extend(pedido["Lineas"])
+        return merged or self.build_default_pedido()
 
     def _has_pedido_data(self, pedido):
         if not isinstance(pedido, dict):
@@ -895,6 +1019,12 @@ class PedidoPiensoAgent:
 
         total_display = int(total_kg) if total_kg.is_integer() else total_kg
         text_lines.append(f"Total {total_display} kg")
+        # Regla opcional 2: mas de 27000 kg se reparte en varios pedidos.
+        parts = self._get_split_parts(pedido)
+        part_totals = [_format_kg(self._pedido_total_kg(part)) for part in parts]
+        if parts:
+            text_lines.append(f"En {len(parts)} pedidos:")
+            text_lines.extend(f"{i}) {kg} kg" for i, kg in enumerate(part_totals, start=1))
         fecha = self._normalize_fecha(pedido.get("FechaPedido"))
         fecha_short = f"{fecha[6:8]}/{fecha[4:6]}" if len(fecha) == 8 else fecha
         if fecha_short:
@@ -907,6 +1037,12 @@ class PedidoPiensoAgent:
         voice = f"{total_display} kilos para la granja {pedido['Granja']}"
         if len(voice_parts) <= 2:
             voice += ": " + " y ".join(voice_parts)
+        if parts:
+            voice += (
+                f". Como pasa de 27000, van {len(parts)} pedidos de "
+                + ", ".join(part_totals[:-1])
+                + f" y {part_totals[-1]} kilos"
+            )
         if len(fecha) == 8 and fecha.isdigit() and 1 <= int(fecha[4:6]) <= 12:
             voice += f", entrega el {int(fecha[6:8])} de {_MONTH_NAMES[int(fecha[4:6]) - 1]}"
         voice += ". ¿Confirmo?"
@@ -942,6 +1078,10 @@ class PedidoPiensoAgent:
                 self._multiple_farms_error = (
                     "Solo una granja\npor pedido.\n¿Cuál quieres?"
                 )
+            else:
+                # Misma granja en varios pedidos (el LLM lo ha dividido por su cuenta):
+                # se juntan en uno y el codigo decide como dividirlo. Asi no se pierde ninguno.
+                raw_pedidos = [self._merge_same_farm_pedidos(raw_pedidos)]
 
         current_pedido = (
             self._normalize_pedido(raw_pedidos[0])
@@ -1035,9 +1175,32 @@ class PedidoPiensoAgent:
         result = validate_pedido_business_rules(pedido, self.brain_api)
         if result["valid"]:
             self._last_validation_voice = ""
+            self._split_parts = result.get("parts") or []
             return []
+        self._split_parts = []
         self._last_validation_voice = result.get("error_voice") or ""
         return [result["error_text"]]
+
+    @staticmethod
+    def _pedido_total_kg(pedido):
+        total = 0.0
+        for linea in (pedido or {}).get("Lineas", []):
+            for lp in linea.get("LineasPienso", []):
+                total += _parse_positive_kilos(lp.get("Kilos")) or 0.0
+        return total
+
+    def _get_split_parts(self, pedido):
+        """Pedidos en que se divide el pedido (lista vacia si cabe en uno solo)."""
+        if self._pedido_total_kg(pedido) <= MAX_PEDIDO_KG:
+            return []
+        if self._split_parts:
+            return self._split_parts
+        try:
+            result = validate_pedido_business_rules(pedido, self.brain_api)
+        except Exception:
+            return []
+        self._split_parts = (result.get("parts") or []) if result.get("valid") else []
+        return self._split_parts
 
     def _set_validation_error(self, validation_errors):
         """Muestra el primer error de validatePedido con su texto de voz propio."""
@@ -1218,38 +1381,71 @@ class PedidoPiensoAgent:
             return
 
         pedido = pedidos[0]
-        try:
-            created_result = self.createPedido(pedido)
-        except Exception as error:
-            if self.logger:
-                self.logger.exception("Error creando el pedido en brain: %s", error)
-            model_parms["Estado"] = "PP_CAPTURE"
-            model_parms["Validado"] = "No"
-            self.set_message(
-                "No se pudo crear\nel pedido.\nInténtalo otra vez.",
-                "Error al crear el pedido.",
-            )
-            return
+        # Regla opcional 2: mas de 27000 kg se crea como varios pedidos validados.
+        parts = self._get_split_parts(pedido) or [pedido]
+        for part in parts:
+            part["FechaPedido"] = pedido.get("FechaPedido", "")
 
-        pedido_id = self._extract_created_pedido_id(created_result)
-        if not pedido_id:
-            if self.logger:
-                self.logger.error(
-                    "Brain no devolvio pedido_id valido | result=%s", created_result
+        created_ids = []
+        created_result = None
+        failure = None
+        for part in parts:
+            try:
+                created_result = self.createPedido(part)
+            except Exception as error:
+                if self.logger:
+                    self.logger.exception("Error creando el pedido en brain: %s", error)
+                failure = (
+                    "No se pudo crear\nel pedido.\nInténtalo otra vez.",
+                    "Error al crear el pedido.",
                 )
+                break
+            pedido_id = self._extract_created_pedido_id(created_result)
+            if not pedido_id:
+                if self.logger:
+                    self.logger.error(
+                        "Brain no devolvio pedido_id valido | result=%s", created_result
+                    )
+                failure = (
+                    "Brain no confirmó\nel pedido.",
+                    "No se pudo confirmar el pedido.",
+                )
+                break
+            created_ids.append(pedido_id)
+
+        if failure and not created_ids:
             model_parms["Estado"] = "PP_CAPTURE"
             model_parms["Validado"] = "No"
-            self.set_message(
-                "Brain no confirmó\nel pedido.",
-                "No se pudo confirmar el pedido.",
-            )
+            self.set_message(*failure)
             return
 
+        if failure:
+            # Parte ya creada: salimos para que un nuevo "si" no la duplique.
+            model_parms["LastCreatedPedidoId"] = created_ids[-1]
+            ids_txt = ", ".join(str(pid) for pid in created_ids)
+            self.set_message(
+                f"Creado: {ids_txt}.\nFalló el pedido\n{len(created_ids) + 1} de {len(parts)}.",
+                f"Se creó el pedido {ids_txt}, pero falló el {len(created_ids) + 1} de {len(parts)}.",
+            )
+            model_parms["Pedido"] = []
+            model_parms["Estado"] = "PP_EXIT"
+            model_parms["Validado"] = "No"
+            self.end_conversation()
+            return
+
+        pedido_id = created_ids[-1]
         model_parms["LastCreatedPedidoId"] = pedido_id
-        self.set_message(
-            f"¡Pedido {pedido_id}\ncreado!",
-            f"Pedido {pedido_id} creado.",
-        )
+        if len(created_ids) == 1:
+            self.set_message(
+                f"¡Pedido {pedido_id}\ncreado!",
+                f"Pedido {pedido_id} creado.",
+            )
+        else:
+            ids = [str(pid) for pid in created_ids]
+            self.set_message(
+                f"¡{len(ids)} pedidos\ncreados!\n" + "\n".join(f"Pedido {pid}" for pid in ids),
+                f"{len(ids)} pedidos creados: " + ", ".join(ids[:-1]) + f" y {ids[-1]}.",
+            )
 
         if self.should_end_conversation_after_create(created_result):
             model_parms["Estado"] = "PP_EXIT"
