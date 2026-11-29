@@ -203,8 +203,9 @@ def match_farm(raw_granja, brain_api):
     close_candidates = [
         farm for score, farm in scored[:4] if score >= 60.0 and (best_score - score) < 8.0
     ]
-    # Varias granjas casi igual de parecidas (p. ej. "los" -> Los Olivos y Los Alamos):
-    # se pregunta aunque la puntuacion sea alta. Nunca se elige por el usuario.
+    # Varias granjas casi igual de parecidas (p. ej. "los" -> Los Olivos y Los Alamos,
+    # "Can" -> Can Rovira y Can Ferrer): se pregunta aunque la puntuacion sea alta.
+    # La regla 7 obliga a pedir aclaracion; nunca se elige por el usuario.
     if len(close_candidates) > 1:
         return None, _farm_options(close_candidates)
 
@@ -297,6 +298,14 @@ def match_pienso(raw_pienso, piensos_catalog):
         scored.append((score, item))
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
+    # El catalogo repite codigos (CL-01 y CL-03 aparecen en dos etapas): un codigo, un candidato.
+    unique_scored, seen_codes = [], set()
+    for score, item in scored:
+        code = str(item.get("Pienso") or "").strip()
+        if code not in seen_codes:
+            seen_codes.add(code)
+            unique_scored.append((score, item))
+    scored = unique_scored
     best_score, best_item = scored[0]
     second_score = scored[1][0] if len(scored) > 1 else 0.0
 

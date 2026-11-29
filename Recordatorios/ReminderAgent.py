@@ -64,11 +64,28 @@ class ReminderAgent:
         "si confirmo",
         "si vale",
         "vale si",
+        "confirma",
     }
+    # Frases que empiezan asi tambien son salida ("quiero salir ya", "olvidalo, nada").
+    # No se usa "salir" a secas: "salir a correr a las 7" es el texto de un recordatorio.
+    _EXIT_PREFIXES = (
+        "quiero salir",
+        "salir del agente",
+        "salir de recordatorios",
+        "sal de",
+        "sal del",
+        "olvidalo",
+        "no quiero nada",
+    )
+    # "si, crealo por favor" confirma; "si, pero a las 10" no (cambia un dato).
+    _CONFIRM_STARTS = {"si", "vale", "ok", "confirmo", "perfecto", "correcto", "adelante"}
+    _NOT_CONFIRM_WORDS = {"no", "pero", "cambia", "cambiar", "mejor", "espera", "otra", "otro"}
 
     # Format que demanem a l'LLM (Fecha + Hora) i format que enviem a Brain.
     INPUT_FORMAT = "%d-%m-%Y %H:%M"   # Fecha "20-08-2027", Hora "10:00" (com es diu a Espanya)
     BRAIN_FORMAT = "%Y-%m-%d %H:%M"   # scheduled_at "2027-08-20 10:00"
+    # Per si l'LLM no respecta el format: tambe acceptem aquests.
+    EXTRA_INPUT_FORMATS = ("%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M", "%d-%m-%y %H:%M")
 
     def __init__(self, payload, brain_api, logger=None):
         self.payload = payload or {}
@@ -205,10 +222,20 @@ class ReminderAgent:
         return True
 
     def is_exit_text(self):
-        return self.normalize_user_text(self.userMessageText) in self._EXIT_EXACT
+        norm = self.normalize_user_text(self.userMessageText)
+        if norm in self._EXIT_EXACT:
+            return True
+        return any(norm.startswith(prefix + " ") for prefix in self._EXIT_PREFIXES)
 
     def is_confirm_text(self):
-        return self.normalize_user_text(self.userMessageText) in self._CONFIRM_WORDS
+        norm = self.normalize_user_text(self.userMessageText)
+        if norm in self._CONFIRM_WORDS:
+            return True
+        words = norm.split()
+        if not words or words[0] not in self._CONFIRM_STARTS:
+            return False
+        # Si trae numeros o "pero/cambia/no", el usuario quiere cambiar algo.
+        return not any(w in self._NOT_CONFIRM_WORDS or w.isdigit() for w in words)
 
     def normalize_tone(self, raw_tone):
         """Acepta "tono2", "Tono 2", "tono dos" o "2". Si no es valido, tono1."""
@@ -356,9 +383,14 @@ class ReminderAgent:
             hora = hora[:5]
 
         # strptime comprova que la data existeixi de veritat (31-02-2027 falla).
-        try:
-            moment = datetime.strptime(f"{fecha} {hora}", self.INPUT_FORMAT)
-        except ValueError:
+        moment = None
+        for fmt in (self.INPUT_FORMAT,) + self.EXTRA_INPUT_FORMATS:
+            try:
+                moment = datetime.strptime(f"{fecha} {hora}", fmt)
+                break
+            except ValueError:
+                continue
+        if moment is None:
             return False, "No entiendo la fecha. Repítela, por favor."
 
         if moment <= self.current_time():
